@@ -722,7 +722,7 @@ function setupIpc(mainWindow) {
   // remota "/config" que não existe mais na API (só `/params?type=env`, ver
   // fetchRemoteDbVersion acima). Usado pelo rodapé só para exibição.
   ipcMain.handle('db:get-version', () => {
-    return Store.get('content_db_version', 0);
+    return localDbVersion();
   });
 
   // Lista os JSONs da pasta db com o tamanho de cada um. A pasta passa de 15
@@ -1506,8 +1506,8 @@ function setupIpc(mainWindow) {
         return m ? decodeURIComponent(m[1]) : null;
       };
 
-      // Determina folderName: prioridade folder_name da API > extrai do URL > albumName
-      folderName = albumData.folder_name || albumName;
+      // Determina folderName: folder_name com ano > banco > URL das músicas > albumName
+      folderName = resolveAlbumFolder(albumData, dbDir) || albumName;
       // Se folderName parece não ter ano (não começa com 4 dígitos), tenta extrair da URL
       if (!/^\d{4}\s*-/.test(folderName) && albumData.musics?.length) {
         // Verifica nos url_music das músicas (se já tiver no album JSON)
@@ -2309,6 +2309,75 @@ function setupIpc(mainWindow) {
   // corrigido no download nativo do instalador (ver _downloadUpdateWithRetry
   // em electron/updater.js), só que sem nenhuma tentativa extra até agora.
   const DB_VERSION_RETRY_DELAYS_MS = [2000, 5000, 10000];
+  // ── Pasta do álbum ("ANO - Álbum") ────────────────────────────────────
+  // O catálogo da API (/db/catalog-bundle) traz os álbuns SEM folder_name e com
+  // o nome sem o ano ("Somos a Igreja") — a pasta real é "2027 - Somos a
+  // Igreja" (files.dir do banco, e o caminho das músicas no servidor). Usar só
+  // o nome criava/verificava a pasta errada (sem o ano) para TODOS os álbuns.
+  // Ordem: folder_name com ano → banco SQLite → pasta tirada da URL das
+  // músicas (no JSON do álbum ou no music_<id>.json em cache) → nome.
+  const YEAR_FOLDER_RE = /^\d{4}\s*-/;
+  function folderFromMusicUrl(url) {
+    if (!url || typeof url !== 'string') return null;
+    const norm = url.replace(/\\/g, '/');
+    const m = norm.match(/\/musics?(?:\/[a-z]{2})?\/([^/]+)\//i);
+    if (!m) return null;
+    try { return decodeURIComponent(m[1]); } catch (_) { return m[1]; }
+  }
+  function resolveAlbumFolder(albumData, dbDir = getDbDir()) {
+    if (!albumData) return '';
+    const name = albumData.name || '';
+    if (albumData.folder_name && YEAR_FOLDER_RE.test(albumData.folder_name)) return albumData.folder_name;
+    if (YEAR_FOLDER_RE.test(name)) return name;
+    const id = albumData.id_album;
+    if (id && sqliteReader.isOpen()) {
+      try {
+        const fn = sqliteReader.get(`album_${id}`)?.folder_name;
+        if (fn && YEAR_FOLDER_RE.test(fn)) return fn;
+      } catch (_) { /* */ }
+    }
+    for (const m of albumData.musics || []) {
+      let fn = folderFromMusicUrl(m.url_music || m.url || m.url_instrumental_music);
+      if (!fn && m.id_music && dbDir) {
+        try {
+          const fp = path.join(dbDir, `music_${m.id_music}.json`);
+          if (fs.existsSync(fp)) {
+            const md = JSON.parse(fs.readFileSync(fp, 'utf8'));
+            fn = folderFromMusicUrl(md.url_music || md.url_instrumental_music);
+          }
+        } catch (_) { /* */ }
+      }
+      if (fn && YEAR_FOLDER_RE.test(fn)) return fn;
+    }
+    return albumData.folder_name || name;
+  }
+  // Grava folder_name nos album_<id>.json que vieram sem (depois de baixar o
+  // catálogo), para todo o app (Centro de Downloads, verificação) usar a pasta certa.
+  async function fillAlbumFolderNames(dbDir) {
+    let fixed = 0;
+    const files = (await fs.promises.readdir(dbDir)).filter((f) => /^album_\d+\.json$/.test(f));
+    for (const f of files) {
+      try {
+        const fp = path.join(dbDir, f);
+        const data = JSON.parse(await fs.promises.readFile(fp, 'utf8'));
+        if (data.folder_name && YEAR_FOLDER_RE.test(data.folder_name)) continue;
+        const fn = resolveAlbumFolder(data, dbDir);
+        if (fn && YEAR_FOLDER_RE.test(fn) && fn !== data.folder_name) {
+          data.folder_name = fn;
+          await fs.promises.writeFile(fp, JSON.stringify(data), 'utf8');
+          fixed++;
+        }
+      } catch (_) { /* álbum ilegível: segue */ }
+    }
+    return fixed;
+  }
+
+  // Versão do conteúdo local: a do database.db aberto (VERSAO.VERSAO_BD) ou,
+  // sem SQLite (só os JSON da API), a última sincronizada.
+  function localDbVersion() {
+    return sqliteReader.getDbVersion() || Store.get('content_db_version', 0);
+  }
+
   async function fetchRemoteDbVersion(dbBaseUrl) {
     const origin = new URL(dbBaseUrl).origin;
     const url = `${origin}/params?type=env`;
@@ -2348,7 +2417,12 @@ function setupIpc(mainWindow) {
       const remote = await fetchRemoteDbVersion(dbBaseUrl);
       if (!remote.ok) return { updateAvailable: false, reason: 'api-unavailable' };
 
-      const storedVersion = Store.get('content_db_version', 0);
+      // Versão de referência: a que está DENTRO do database.db aberto
+      // (VERSAO.VERSAO_BD). Antes era só um número salvo nas configurações,
+      // marcado como "visto" sem o banco ser trocado — o app ficava com um
+      // banco antigo (ex.: 181, sem o CD 2027) achando que estava na 186.
+      const sqliteVersion = sqliteReader.getDbVersion();
+      const storedVersion = sqliteVersion || Store.get('content_db_version', 0);
 
       // Primeira verificação de todas nesse perfil (instalação nova, ou um
       // perfil de antes desse recurso existir) — sem uma versão de
@@ -2359,12 +2433,13 @@ function setupIpc(mainWindow) {
       // antiga real pra comparar, não existe "nova versão" de fato — grava a
       // atual como linha de base silenciosamente; só a PRÓXIMA publicação
       // além dela conta como atualização de verdade.
-      if (storedVersion === 0) {
+      if (storedVersion === 0 && !sqliteReader.isOpen()) {
         Store.set('content_db_version', remote.version);
         return { updateAvailable: false, reason: 'baseline-set' };
       }
 
       if (remote.version <= storedVersion) {
+        if (sqliteVersion) Store.set('content_db_version', sqliteVersion);
         return { updateAvailable: false, reason: 'up-to-date' };
       }
 
@@ -2385,7 +2460,7 @@ function setupIpc(mainWindow) {
   // sincronizar (ver DbUpdateDialog.vue), que então delega o download de
   // verdade pro FileCheckDialog. Não baixa nada aqui.
   ipcMain.handle('sqlite:apply-db-update', (_, { version }) => {
-    if (typeof version === 'number' && version > 0) Store.set('content_db_version', version);
+    if (!sqliteReader.isOpen() && typeof version === 'number' && version > 0) Store.set('content_db_version', version);
     return { updated: true };
   });
 
@@ -2433,7 +2508,7 @@ function setupIpc(mainWindow) {
     }
   });
   ipcMain.handle('db:content-info', () => ({
-    version: Store.get('content_db_version', 0),
+    version: localDbVersion(),
     sqlitePath: sqliteReader.getPath() || Store.get('sqlite_db_path') || '',
     updating: _contentUpdating,
   }));
@@ -2508,7 +2583,17 @@ function setupIpc(mainWindow) {
         }
       }
 
-      if (typeof version === 'number' && version > 0 && result.sqlite !== 'locked') {
+      try {
+        result.folders = await fillAlbumFolderNames(getDbDir());
+      } catch (e) {
+        logDbUpdateError('update-content (folder_name)', e);
+      }
+
+      const realVersion = sqliteReader.getDbVersion();
+      if (realVersion) {
+        Store.set('content_db_version', realVersion);
+        result.version = realVersion;
+      } else if (typeof version === 'number' && version > 0 && result.sqlite !== 'locked') {
         Store.set('content_db_version', version);
       }
       send('done', 100);
@@ -2817,7 +2902,7 @@ document.getElementById('f').onsubmit=async(e)=>{
         const albumName = albumData.name || albumFile.replace('.json', '');
         // Usa folder_name (ex: "2010 - Geração Esperança") quando disponível,
         // pois é o nome real da subpasta em config/musicas/
-        const folderName = albumData.folder_name || albumName;
+        const folderName = resolveAlbumFolder(albumData, dbDir) || albumName;
         const audioW = getAutoMediaDir(folderName, true);
 
         addMissing(albumData.url_image, capasW, 'cover');
@@ -3226,7 +3311,7 @@ document.getElementById('f').onsubmit=async(e)=>{
         await sendProgress(i + 1, albumFiles.length, albumName);
 
         const capasW   = getAutoCapasDir(true);
-        const audioW   = getAutoMediaDir(albumData.folder_name || albumName, true);
+        const audioW   = getAutoMediaDir(resolveAlbumFolder(albumData, dbDir) || albumName, true);
         const imgsW    = getAutoImagesDir(true);
 
         const missingItems    = [];
@@ -3356,8 +3441,9 @@ document.getElementById('f').onsubmit=async(e)=>{
       if (!albumData) continue;
 
       const albumName = albumData.name || `album_${id}`;
-      const audioW = getAutoMediaDir(albumData.folder_name || albumName, true);
-      const audioR = getAutoMediaDir(albumData.folder_name || albumName, false);
+      const albumFolder = resolveAlbumFolder(albumData, dbDir) || albumName;
+      const audioW = getAutoMediaDir(albumFolder, true);
+      const audioR = getAutoMediaDir(albumFolder, false);
 
       let totalFiles = 0, foundFiles = 0, missing = 0;
 

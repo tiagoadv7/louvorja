@@ -109,6 +109,37 @@ class SQLiteReader {
     return !!(this._db);
   }
 
+  /**
+   * Versão REAL do database.db aberto (tabela VERSAO.VERSAO_BD, a mesma que o
+   * LouvorJA Delphi grava e o servidor publica como https_db_version).
+   * 0 quando o banco não tem essa tabela.
+   */
+  getDbVersion() {
+    if (!this.isOpen()) return 0;
+    try {
+      const rows = this._query('SELECT MAX(VERSAO_BD) AS v FROM VERSAO');
+      return parseInt(rows[0]?.v, 10) || 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /** Álbuns de "CDs Oficiais/Ano" (slug aym) do banco aberto: [{ id_album, name }] */
+  getOfficialYearAlbums() {
+    if (!this.isOpen()) return [];
+    try {
+      return this._query(`
+        SELECT ca.id_album AS id_album, COALESCE(NULLIF(ca.name, ''), a.name) AS name
+        FROM   categories_albums ca
+        JOIN   categories c ON c.id_category = ca.id_category
+        LEFT JOIN albums a ON a.id_album = ca.id_album
+        WHERE  c.slug = 'aym'
+      `);
+    } catch (_) {
+      return [];
+    }
+  }
+
   getPath() {
     return this._dbPath;
   }
