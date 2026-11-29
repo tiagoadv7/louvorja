@@ -71,6 +71,7 @@ Var hFontSmall
 Var ljaErr
 Var ljaErrTitle
 Var ljaErrText
+Var ljaTry
 Var lblErrBar
 Var lblErrTitle
 Var lblErrBody
@@ -305,6 +306,10 @@ FunctionEnd
   !define /redef MUI_WELCOMEFINISHPAGE_BITMAP "${BUILD_RESOURCES_DIR}\installer-sidebar.bmp"
   !define MUI_WELCOMEPAGE_TITLE "Bem-vindo ao instalador do Louvor JA"
   !define MUI_WELCOMEPAGE_TEXT "Este assistente vai instalar o Louvor JA no seu computador.$\r$\n$\r$\nOrganize hinários, coletâneas e apresente louvores em tela com facilidade."
+  ; Atualização automática (--updated, vinda do "Instalar e reiniciar"): pula
+  ; as telas — antes parava aqui e nos slides esperando um clique, e parecia
+  ; travado.
+  !insertmacro skipPageIfUpdated
   !insertmacro MUI_PAGE_WELCOME
 
   ; Funções do Louvor JA que usam defines do electron-builder (APP_EXECUTABLE_FILENAME...)
@@ -801,6 +806,15 @@ FunctionEnd
   Page custom FeatureSlidesPageCreate FeatureSlidesPageLeave
 
   Function FeatureSlidesPageCreate
+    ; Atualização automática: fecha o app aberto, prepara e segue direto para
+    ; a instalação. Só mostra esta página se der erro (com a explicação).
+    ${If} ${isUpdated}
+      Call LjaPrepareInstall
+      ${If} $ljaErr != 1
+        Abort
+      ${EndIf}
+    ${EndIf}
+
     !insertmacro MUI_HEADER_TEXT "Conheça o Louvor JA" "Veja alguns recursos enquanto preparamos a instalação"
 
     nsDialogs::Create 1018
@@ -857,7 +871,11 @@ FunctionEnd
 
     StrCpy $featureSlideIndex 0
     Call FeatureSlidesApplySlide
-    ${NSD_CreateTimer} FeatureSlidesAdvance 3500
+    ${If} $ljaErr == 1
+      Call LjaShowInstallError
+    ${Else}
+      ${NSD_CreateTimer} FeatureSlidesAdvance 3500
+    ${EndIf}
 
     nsDialogs::Show
   FunctionEnd
@@ -946,11 +964,55 @@ FunctionEnd
 
   Function FeatureSlidesPageLeave
     ${NSD_KillTimer} FeatureSlidesAdvance
-    Call LjaDoBackups
+    Call LjaPrepareInstall
     ${If} $ljaErr == 1
       Call LjaShowInstallError
       Abort
     ${EndIf}
+  FunctionEnd
+
+  ; Fecha o Louvor JA aberto (versão antiga) e tira as pastas do caminho.
+  ; Antes o app aberto só era tratado DEPOIS desta etapa (no início da cópia,
+  ; pelo electron-builder) — aqui o "renomear a pasta" falhava antes disso.
+  ; Se ainda estiver fechando, espera um pouco e tenta de novo.
+  Function LjaPrepareInstall
+    StrCpy $ljaErr 0
+    Push $INSTDIR
+    Call LjaCloseRunningApp
+    ${If} $ljaPrevDir != ""
+    ${AndIf} $ljaPrevDir != $INSTDIR
+      Push $ljaPrevDir
+      Call LjaCloseRunningApp
+    ${EndIf}
+    StrCpy $ljaTry 0
+    lja_prep_retry:
+    Call LjaDoBackups
+    ${If} $ljaErr == 1
+    ${AndIf} $ljaTry < 3
+      IntOp $ljaTry $ljaTry + 1
+      Sleep 1500
+      Push $INSTDIR
+      Call LjaCloseRunningApp
+      Goto lja_prep_retry
+    ${EndIf}
+  FunctionEnd
+
+  ; Fecha os processos do Louvor JA (Electron) que rodam a partir da pasta
+  ; (pilha). Não mexe no LouvorJA Delphi nem em outros programas.
+  Function LjaCloseRunningApp
+    Exch $R0
+    Push $R1
+    StrCmp $R0 "" lja_close_done
+    nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -C "$$p = @(Get-CimInstance Win32_Process | ? { $$_.Name -eq '${APP_EXECUTABLE_FILENAME}' -and $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith('$R0', 'CurrentCultureIgnoreCase') }); if ($$p.Count -eq 0) { exit 0 }; $$p | % { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 1500; exit 1"`
+    Pop $R1
+    ; Plano B sem PowerShell: pelo nome do executável
+    StrCmp $R1 "error" 0 lja_close_done
+      nsExec::Exec `"$SYSDIR\taskkill.exe" /F /T /IM "${APP_EXECUTABLE_FILENAME}"`
+      Pop $R1
+      Sleep 1500
+    lja_close_done:
+    Pop $R1
+    Pop $R0
   FunctionEnd
 
   ; Mostra o erro dentro da própria página (no visual do instalador) em vez
@@ -965,6 +1027,11 @@ FunctionEnd
     ShowWindow $lblErrTitle ${SW_SHOW}
     ShowWindow $lblErrBody ${SW_SHOW}
     ShowWindow $lblErrHint ${SW_SHOW}
+    ; Garante que o erro fica por cima do painel azul de fundo
+    System::Call 'user32::SetWindowPos(p $lblErrBar, p 0, i 0, i 0, i 0, i 0, i 0x13)'
+    System::Call 'user32::SetWindowPos(p $lblErrTitle, p 0, i 0, i 0, i 0, i 0, i 0x13)'
+    System::Call 'user32::SetWindowPos(p $lblErrBody, p 0, i 0, i 0, i 0, i 0, i 0x13)'
+    System::Call 'user32::SetWindowPos(p $lblErrHint, p 0, i 0, i 0, i 0, i 0, i 0x13)'
     System::Call 'user32::RedrawWindow(p $HWNDPARENT, p 0, p 0, i 0x185)'
   FunctionEnd
 
