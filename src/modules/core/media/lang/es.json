@@ -20,7 +20,8 @@
         "instrumental": "Pista",
         "no_audio": "Sin Audio",
         "lyric": "Letra de la Canción",
-        "track": "Pista"
+        "track": "Pista",
+        "slides": "Diapositivas"
     },
     "inputs": {
         "lazy_load": "Carga Dinámica",

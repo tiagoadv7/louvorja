@@ -15,5 +15,11 @@
     },
     "data": {
         "empty_collection": "Coletânea vazia"
-    }
+    },
+    "all": "Todas",
+    "search": "Buscar coletânea...",
+    "category": "Categoria",
+    "collections": "coletâneas",
+    "not_found": "Nenhuma coletânea encontrada com essa busca.",
+    "collections_musics": "músicas"
 }

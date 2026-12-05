@@ -6,7 +6,9 @@
     @close="close"
   >
     <template v-slot:header>
-      <v-toolbar color="transparent" v-if="compact">
+      <!-- Visual do app web (app-main): busca + categorias em chips -->
+      <div class="lj-musics__head">
+      <v-toolbar color="transparent" v-if="compact" class="w-100">
         <template v-slot:prepend>
           <v-menu>
             <template v-slot:activator="{ props }">
@@ -50,38 +52,57 @@
           :text="(categories || []).find((c) => c.id_category == id_category)?.name || ''"
         />
       </v-toolbar>
-    </template>
 
-    <template v-slot:left>
-      <v-list
-        v-if="!compact"
-        :color="$theme.primary()"
-        :width="200"
-        class="d-flex flex-column h-100"
-      >
-        <v-progress-linear
+        <v-text-field
+          v-if="!viewingCollection"
+          v-model="search"
+          :placeholder="t('search')"
+          :error="!!search && !albums.length"
           :color="$theme.primary()"
-          indeterminate
-          v-if="loading"
-        />
-        <v-list-item
-          v-for="category in categories"
-          :key="category.id_category"
-          :title="category.name"
+          prepend-inner-icon="mdi-magnify"
+          :append-inner-icon="search ? 'mdi-close-circle' : ''"
+          variant="solo-filled"
+          flat
           rounded="lg"
-          :active="id_category == category.id_category"
-          @click="setCategory(category.id_category)"
+          density="comfortable"
+          hide-details
+          class="lj-musics__search lj-coll__search"
+          @click:append-inner="search = ''"
         />
 
-        <v-list-item
-          class="mt-auto"
-          :title="t('all_collections')"
-          rounded="lg"
-          :active="id_category == 0"
-          @click="setCategory(0)"
-        />
-      </v-list>
+        <div v-if="!compact" class="lj-musics__filters lj-coll__cats">
+          <span class="lj-musics__label">{{ t("category") }}</span>
+          <v-chip
+            v-for="category in categories"
+            :key="category.id_category"
+            :color="isActive(category.id_category) ? $theme.primary() : undefined"
+            :variant="isActive(category.id_category) ? 'flat' : 'tonal'"
+            size="small"
+            class="lj-musics__chip"
+            @click="setCategory(category.id_category)"
+          >
+            {{ category.name }}
+          </v-chip>
+          <span class="lj-musics__sep" />
+          <v-chip
+            :color="isActive(0) ? $theme.primary() : undefined"
+            :variant="isActive(0) ? 'flat' : 'tonal'"
+            prepend-icon="mdi-view-grid-outline"
+            size="small"
+            class="lj-musics__chip"
+            @click="setCategory(0)"
+          >
+            {{ t("all") }}
+          </v-chip>
+        </div>
+      </div>
     </template>
+
+    <v-progress-linear
+      v-if="loading"
+      :color="$theme.primary()"
+      indeterminate
+    />
 
     <v-alert
       v-if="error"
@@ -99,110 +120,126 @@
          tem numa coletânea. Oficiais usam o MusicMenuTable de verdade
          (id_music real); próprias abrem o slide_editor em modo apresentação
          (ver "presentationMode" lá). -->
-    <div v-if="viewingCollection" class="ccv-root">
-      <div v-if="!compact" class="ccv-header">
-        <v-btn icon="mdi-arrow-left" variant="text" density="compact" @click="closeCustomCollection" />
-        <span class="text-h6">{{ viewingCollection.nome }}</span>
-      </div>
-      <v-progress-linear v-if="viewingCollectionLoading" indeterminate color="primary" />
-      <v-table v-else fixed-header hover class="w-100" :style="{ backgroundColor: viewingCollection.cor, color: '#FFF' }">
-        <thead>
-          <tr>
-            <th class="text-right" :style="{ backgroundColor: viewingCollection.cor, color: '#FFF' }">{{ t('table.track') }}</th>
-            <th class="text-left" :style="{ backgroundColor: viewingCollection.cor, color: '#FFF' }">{{ t('table.music_name') }}</th>
-            <th class="text-right" :style="{ backgroundColor: viewingCollection.cor, color: '#FFF' }">{{ t('table.duration') }}</th>
-            <th :style="{ backgroundColor: viewingCollection.cor, color: '#FFF', borderLeft: 'none' }">
-              <div class="d-flex justify-end align-center pe-1">
-                <v-btn
-                  variant="text"
-                  density="compact"
-                  :color="playingCustomCollection ? 'error' : 'white'"
-                  :prepend-icon="playingCustomCollection ? 'mdi-stop-circle-outline' : 'mdi-play-circle-outline'"
-                  :disabled="!viewingCollectionItems.length"
-                  @click="toggleCustomCollectionPlayAll"
-                >
-                  {{ playingCustomCollection ? t('actions.stop_all') : t('actions.play_all') }}
-                </v-btn>
-              </div>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-if="!viewingCollectionItems.length">
-            <td colspan="4" class="text-center py-4" style="opacity:0.7">{{ t('data.empty_collection') }}</td>
-          </tr>
-          <tr v-for="(item, index) in viewingCollectionItems" :key="`${item.type}-${item.id}`">
-            <td class="text-right">{{ index + 1 }}</td>
-            <!-- Nome + Duração mesclados numa única célula clicável (igual
-                 Álbum — ver core/album/interface/Index.vue#.am-music-name):
-                 clicar em qualquer parte dela executa a música. -->
-            <td colspan="2" class="pa-0">
-              <a class="ccv-music-name" @click="playViewingItemDefault(item)">
-                <span class="ccv-music-name-text">{{ item.name }}</span>
-                <span class="ccv-music-duration">{{ $datetime.shortTime(item.duration) }}</span>
-              </a>
-            </td>
-            <td>
-              <div class="d-flex justify-end">
-                <MusicMenuTable
-                  v-if="item.type === 'official'"
-                  color="#FFF"
-                  :id_music="item.id_music"
-                  :has_instrumental_music="item.has_instrumental_music"
-                />
-                <template v-else>
-                  <v-btn icon="mdi-play-box-multiple" variant="text" color="#FFF" size="small" :title="t('actions.present')" @click="apresentarCustomSong(item)" />
-                  <v-menu>
-                    <template #activator="{ props }">
-                      <v-btn icon="mdi-menu" variant="text" color="#FFF" size="small" v-bind="props" />
-                    </template>
-                    <v-list density="compact">
-                      <v-list-item prepend-icon="mdi-pencil" :title="t('actions.edit_in_editor')" @click="editarCustomSong(item)" />
-                    </v-list>
-                  </v-menu>
-                </template>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </v-table>
-    </div>
-
-    <div v-else class="d-flex flex-wrap justify-center">
-      <v-card
-        :style="
-          $vuetify.display.width > 350
-            ? 'min-width: 300px; max-width: 300px'
-            : 'width:100%'
-        "
-        theme="dark"
-        v-for="album in albums"
-        :key="album.id_album"
-        width="320"
-        class="ma-2"
-        :color="album.color || '#385F73'"
-        dark
-        @click="openAlbum(album.id_album)"
-      >
-        <div class="d-flex flex-no-wrap justify-space-between align-center">
-          <v-avatar
-            class="ma-3"
-            :size="$vuetify.display.width > 350 ? 125 : 75"
-            tile
-            rounded="0"
-            :color="album.url_image ? undefined : 'rgba(255,255,255,0.12)'"
-          >
-            <v-img v-if="album.url_image" :src="$path.file(album.url_image)" />
-            <v-icon v-else size="42" color="rgba(255,255,255,0.55)">mdi-music</v-icon>
-          </v-avatar>
-          <div class="flex-grow-1 d-flex flex-column">
-            <div class="text-h6 pt-2" v-text="album.name" />
-
-            <div class="h6" v-text="album.subtitle" />
-          </div>
+    <div
+      v-if="viewingCollection"
+      class="ccv-root"
+      :style="{ '--album-color': viewingCollection.cor || '#385F73' }"
+    >
+      <!-- Mesmo modo de lista do Hinário/álbum (visual do app web) -->
+      <div class="ccv-head">
+        <v-btn v-if="!compact" icon="mdi-arrow-left" variant="text" size="small" @click="closeCustomCollection" />
+        <div class="ccv-info">
+          <span class="ccv-title">{{ viewingCollection.nome }}</span>
+          <span v-if="viewingCollectionItems.length" class="ccv-meta">
+            {{ viewingCollectionItems.length }} {{ t("collections_musics") }}
+          </span>
         </div>
-      </v-card>
+        <v-btn
+          class="ccv-play"
+          :color="playingCustomCollection ? 'error' : 'white'"
+          variant="flat"
+          rounded="pill"
+          :prepend-icon="playingCustomCollection ? 'mdi-stop' : 'mdi-play'"
+          :disabled="!viewingCollectionItems.length"
+          :style="playingCustomCollection ? undefined : { color: viewingCollection.cor || '#385F73' }"
+          @click="toggleCustomCollectionPlayAll"
+        >
+          {{ playingCustomCollection ? t('actions.stop_all') : t('actions.play_all') }}
+        </v-btn>
+      </div>
+      <v-progress-linear v-if="viewingCollectionLoading" indeterminate color="white" />
+      <div v-else class="ccv-body">
+        <div v-if="!viewingCollectionItems.length" class="text-center py-4" style="opacity:0.7">
+          {{ t('data.empty_collection') }}
+        </div>
+        <table v-else class="ccv-list">
+          <tbody>
+            <tr
+              v-for="(item, index) in viewingCollectionItems"
+              :key="`${item.type}-${item.id}`"
+              @click="playViewingItemDefault(item)"
+            >
+              <td class="ccv-num-cell">
+                <span class="ccv-num">
+                  <span class="ccv-num-text">{{ index + 1 }}</span>
+                  <v-icon icon="mdi-play" class="ccv-num-play" />
+                </span>
+              </td>
+              <td class="ccv-name">{{ item.name }}</td>
+              <td class="ccv-time">{{ $datetime.shortTime(item.duration) }}</td>
+              <td class="ccv-menu" @click.stop>
+                <div class="d-flex justify-end">
+                  <MusicMenuTable
+                    v-if="item.type === 'official'"
+                    color="#FFF"
+                    :id_music="item.id_music"
+                    :has_instrumental_music="item.has_instrumental_music"
+                  />
+                  <template v-else>
+                    <v-btn icon="mdi-play-box-multiple" variant="text" color="#FFF" size="small" :title="t('actions.present')" @click="apresentarCustomSong(item)" />
+                    <v-menu>
+                      <template #activator="{ props }">
+                        <v-btn icon="mdi-menu" variant="text" color="#FFF" size="small" v-bind="props" />
+                      </template>
+                      <v-list density="compact">
+                        <v-list-item prepend-icon="mdi-pencil" :title="t('actions.edit_in_editor')" @click="editarCustomSong(item)" />
+                      </v-list>
+                    </v-menu>
+                  </template>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
+
+    <template v-else>
+      <div class="lj-coll__grid">
+        <button
+          v-for="album in albums"
+          :key="album.id_album"
+          type="button"
+          class="lj-coll__card"
+          :style="{ '--album-color': album.color || '#385F73' }"
+          :aria-label="album.name"
+          @click="openAlbum(album.id_album)"
+        >
+          <span class="lj-coll__cover">
+            <img
+              v-if="album.url_image"
+              :src="$path.file(album.url_image)"
+              :alt="album.name"
+              loading="lazy"
+            />
+            <v-icon v-else icon="mdi-album" size="40" />
+            <span class="lj-coll__play">
+              <v-icon icon="mdi-play" />
+            </span>
+          </span>
+          <span class="lj-coll__info">
+            <span class="lj-coll__name">{{ album.name }}</span>
+            <span v-if="album.subtitle" class="lj-coll__sub">
+              {{ album.subtitle }}
+            </span>
+          </span>
+        </button>
+      </div>
+
+      <div v-if="search && !albums.length" class="lj-musics__empty">
+        <v-icon icon="mdi-album" size="40" />
+        <p>{{ t("not_found") }}</p>
+      </div>
+    </template>
+
+    <template v-if="!viewingCollection" v-slot:footer>
+      <div class="lj-musics__foot justify-end">
+        <span class="lj-musics__count lj-musics__count--always">
+          <b>{{ albums.length }}</b>
+          {{ t("collections") }}
+        </span>
+      </div>
+    </template>
   </ModuleContainer>
 </template>
 
@@ -227,6 +264,7 @@ export default {
     id_category: null,
     loading: false,
     error: null,
+    search: "",
     // Visualização de uma coletânea personalizada aberta (ver openAlbum/
     // openCustomCollection/closeCustomCollection) -- substitui a grade de
     // álbuns por uma tabela de músicas, igual um álbum oficial de verdade.
@@ -256,23 +294,37 @@ export default {
       let module = this.$modules.get(manifest.id);
       return module.show;
     },*/
+    all_albums() {
+      return [
+        ...new Map(
+          (this.categories || [])
+            .reduce((acc, category) => acc.concat(category.albums || []), [])
+            .map((album) => [album.id_album, album]),
+        ).values(),
+      ].sort((a, b) => this.$string.sort(a.name, b.name));
+    },
     albums() {
       if (!this.categories) {
         return [];
       }
+      // Com busca: procura em todas as coletâneas (nome e subtítulo)
+      const term = this.$string.clean(this.search || "");
+      if (term) {
+        return this.all_albums.filter((album) =>
+          this.$string
+            .clean(`${album.name} ${album.subtitle || ""}`)
+            .includes(term),
+        );
+      }
       if (!this.id_category) {
-        return [
-          ...new Map(
-            this.categories
-              .reduce((acc, category) => acc.concat(category.albums), [])
-              .map((album) => [album.id_album, { ...album, subtitle: null }]),
-          ).values(),
-        ].sort((a, b) => this.$string.sort(a.name, b.name));
+        return this.all_albums.map((album) => ({ ...album, subtitle: null }));
       }
 
-      return this.categories
-        .filter((item) => item.id_category == this.id_category)[0]
-        ?.albums.sort((a, b) => a.order - b.order);
+      return (
+        this.categories
+          .filter((item) => item.id_category == this.id_category)[0]
+          ?.albums.sort((a, b) => a.order - b.order) || []
+      );
     },
     compact: function () {
       return this.$vuetify.display.width <= 600;
@@ -324,7 +376,12 @@ export default {
       this.categories = categories;
 
       if (this.categories == null) {
-        this.$modules.close(this.module_id);
+        // Sem catálogo neste idioma: mostra a tela vazia (antes tentava fechar
+        // um módulo "undefined" e quebrava ao reabrir)
+        this.categories = [];
+        this.loading = false;
+        this.lang = this.currentLocale;
+        await this.refreshCustomCollectionsCategory();
         return;
       }
 
@@ -424,6 +481,11 @@ export default {
         this.closeCustomCollection();
       }
       this.id_category = id;
+      this.search = "";
+    },
+    isActive(id) {
+      if (this.search) return false;
+      return id == 0 ? !this.id_category : this.id_category == id;
     },
     openAlbum(id_album) {
       // "Álbuns" da categoria sintética (ver refreshCustomCollectionsCategory)
@@ -592,7 +654,7 @@ export default {
       if (value && this.lang != this.$i18n.locale.value) {
         await this.loadData();
       } else if (value) {
-        if (this.categories.length > 0 && this.id_category == null) {
+        if ((this.categories || []).length > 0 && this.id_category == null) {
           this.id_category = this.categories[0].id_category;
         }
         await this.refreshCustomCollectionsCategory();
@@ -601,6 +663,7 @@ export default {
     close() {
       //Se fechar a janela, não manter o histórico.
       this.id_category = null;
+      this.search = "";
       if (this.playingCustomCollection) this._stopCustomQueue();
       this.viewingCollection = null;
       this.viewingCollectionItems = [];
@@ -638,42 +701,244 @@ const t = (key) => {
 <!-- ########################################################### -->
 
 <style scoped>
+/* ---------- Grade de coletâneas (visual do app web / app-main) ---------- */
+.lj-coll__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+  padding: 0 4px 14px;
+}
+.lj-coll__card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  min-height: 124px;
+  border: 0;
+  border-radius: 16px;
+  text-align: left;
+  color: #fff;
+  cursor: pointer;
+  overflow: hidden;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0.18)),
+    var(--album-color);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  transition:
+    transform 0.18s ease,
+    box-shadow 0.18s ease;
+  font: inherit;
+}
+.lj-coll__card:hover,
+.lj-coll__card:focus-visible {
+  transform: translateY(-3px);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
+  outline: none;
+}
+.lj-coll__cover {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100px;
+  height: 100px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.2);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+.lj-coll__cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.lj-coll__play {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+.lj-coll__play .v-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  font-size: 26px;
+  color: var(--album-color);
+  background: #fff;
+}
+.lj-coll__card:hover .lj-coll__play,
+.lj-coll__card:focus-visible .lj-coll__play {
+  opacity: 1;
+}
+.lj-coll__info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+.lj-coll__name {
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.lj-coll__sub {
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: rgba(255, 255, 255, 0.2);
+}
+@media (max-width: 600px) {
+  .lj-coll__grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    padding: 0 0 10px;
+  }
+  .lj-coll__card {
+    min-height: 0;
+    padding: 10px;
+    border-radius: 14px;
+  }
+  .lj-coll__cover {
+    width: 72px;
+    height: 72px;
+    border-radius: 10px;
+  }
+  .lj-coll__name {
+    font-size: 1rem;
+  }
+}
+
 .ccv-root {
   display: flex;
   flex-direction: column;
-  height: 100%;
-}
-.ccv-header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-}
-/* Nome+Duração clicáveis -- mesmo padrão do Álbum (fundo colorido + texto
-   branco fixo, ver core/album/interface/Index.vue#.am-music-name). */
-.ccv-music-name {
-  color: inherit;
-  text-decoration: none;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  padding: 8px 16px;
-  border-radius: 4px;
-  transition: background-color 0.15s ease;
-}
-.ccv-music-name:hover {
-  background-color: rgba(255, 255, 255, 0.15);
-}
-.ccv-music-name-text {
+  min-height: 100%;
+  color: #fff;
+  border-radius: 20px;
   overflow: hidden;
-  text-overflow: ellipsis;
+  background:
+    linear-gradient(160deg, rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.35)),
+    var(--album-color);
+}
+.ccv-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px 12px;
+}
+.ccv-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ccv-title {
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1.15;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+.ccv-meta {
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+.ccv-play {
+  font-weight: 700;
+  text-transform: none;
+}
+.ccv-body {
+  flex: 1 1 auto;
+  padding: 4px 10px 14px;
+  background: rgba(0, 0, 0, 0.18);
+}
+.ccv-list {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 2px;
+}
+.ccv-list tr {
+  cursor: pointer;
+}
+.ccv-list td {
+  padding: 8px 6px;
+  vertical-align: middle;
+}
+.ccv-list tr > td:first-child {
+  border-radius: 12px 0 0 12px;
+}
+.ccv-list tr > td:last-child {
+  border-radius: 0 12px 12px 0;
+}
+.ccv-list tr:hover > td {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+.ccv-num-cell {
+  width: 52px;
+}
+.ccv-num {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  font-weight: 800;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+  background: rgba(255, 255, 255, 0.14);
+}
+.ccv-num-play {
+  position: absolute;
+  opacity: 0;
+  font-size: 20px;
+}
+.ccv-list tr:hover .ccv-num {
+  color: var(--album-color);
+  background: #fff;
+}
+.ccv-list tr:hover .ccv-num-text {
+  opacity: 0;
+}
+.ccv-list tr:hover .ccv-num-play {
+  opacity: 1;
+}
+.ccv-name {
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+.ccv-time {
+  width: 60px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.75);
   white-space: nowrap;
 }
-.ccv-music-duration {
-  flex-shrink: 0;
-  opacity: 0.85;
+.ccv-menu {
+  width: 1%;
+  white-space: nowrap;
+  cursor: default;
+}
+.ccv-menu > div {
+  opacity: 0.6;
+  transition: opacity 0.15s ease;
+}
+.ccv-list tr:hover .ccv-menu > div {
+  opacity: 1;
 }
 </style>

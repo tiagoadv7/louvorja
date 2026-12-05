@@ -15,5 +15,11 @@
     },
     "data": {
         "empty_collection": "Colección vacía"
-    }
+    },
+    "all": "Todas",
+    "search": "Buscar colección...",
+    "category": "Categoría",
+    "collections": "colecciones",
+    "not_found": "No se encontró ninguna colección con esta búsqueda.",
+    "collections_musics": "canciones"
 }

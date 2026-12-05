@@ -6,17 +6,37 @@
     :eager="eager"
     @click:outside="minimize"
     @keydown.esc="minimize"
-    :width="w_width"
-    :height="w_height"
+    :fullscreen="isFullscreen"
+    :width="isFullscreen ? undefined : w_width"
+    :height="isFullscreen ? undefined : w_height"
     :theme="dark ? 'dark' : ''"
   >
-    <v-card :color="color ? color : ''" :class="{ 'lja-glass': !color }" :theme="color ? undefined : 'lja-glass'">
+    <!-- Visual do app web (app-main): telas de conteúdo em tela cheia, com
+         seta de voltar, fundo de vidro na cor do tema e barra de título
+         levemente tingida com a cor principal. -->
+    <v-card
+      :color="color ? color : ''"
+      class="lj-glass-window"
+      :class="{
+        'lj-glass-window--fullscreen': isFullscreen,
+        'lj-glass-window--colored': !!color,
+      }"
+    >
       <slot name="toolbar">
         <div
-          class="d-flex flex-no-wrap align-stretch flex-row justify-space-between"
+          class="d-flex flex-no-wrap align-stretch flex-row justify-space-between lj-glass-toolbar"
         >
+          <v-btn
+            v-if="isFullscreen && closable"
+            icon="mdi-arrow-left"
+            variant="text"
+            size="small"
+            class="ms-2 align-self-center"
+            :title="$t('window.back')"
+            @click="close()"
+          />
           <div
-            v-if="icon"
+            v-if="icon && !compact_screen"
             class="d-flex align-center"
             style="margin-left: 20px"
           >
@@ -52,7 +72,7 @@
             </l-customization-bar>
 
             <v-divider
-              v-if="$slots.customize || $slots.system_buttons"
+              v-if="compact_screen && ($slots.customize || $slots.system_buttons)"
               vertical
               class="ms-2"
             />
@@ -237,11 +257,22 @@ export default {
     compact_height: function () {
       return this.$vuetify.display.height <= 600;
     },
+    isFullscreen() {
+      // Painéis "small"/"medium" e os com tamanho próprio (manifest
+      // moduleOptions.width/height) continuam como diálogo centralizado;
+      // telas de conteúdo (o padrão) abrem em tela cheia, com voltar.
+      return (
+        this.compact_screen ||
+        (!["small", "medium"].includes(this.size) && !this.width && !this.height)
+      );
+    },
     w_width() {
       if (this.compact_screen) return "100%";
       if (this.width) return typeof this.width == "number" ? `${this.width}px` : this.width;
       return this.size == "small"
         ? "500px"
+        : this.size == "medium"
+          ? "640px"
         : this.size == "large"
           ? "95%"
           : "90%";
@@ -251,7 +282,9 @@ export default {
       if (this.height) return typeof this.height == "number" ? `${this.height}px` : this.height;
       return this.size == "small"
         ? "550px"
-        : "90%";
+        : this.size == "medium"
+          ? "88%"
+          : "90%";
     },
   },
   watch: {
@@ -411,3 +444,36 @@ export default {
   },
 };
 </script>
+
+<style scoped>
+:deep(.lj-glass-window) {
+  border-radius: 20px !important;
+  overflow: hidden;
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
+  box-shadow: 0 25px 60px -12px rgba(0, 0, 0, 0.35);
+}
+
+/* Fundo de vidro só quando a janela não tem cor própria (ex.: álbum usa a
+   cor do álbum com texto branco). */
+:deep(.lj-glass-window:not(.lj-glass-window--colored)) {
+  background: rgba(var(--v-theme-surface), 0.9) !important;
+}
+
+.lj-glass-window--colored .lj-glass-toolbar {
+  background: rgba(0, 0, 0, 0.12);
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+
+:deep(.lj-glass-window--fullscreen) {
+  border-radius: 0 !important;
+  border: none;
+  box-shadow: none;
+}
+
+.lj-glass-toolbar {
+  background: rgba(var(--v-theme-primary), 0.06);
+  border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.08);
+}
+</style>

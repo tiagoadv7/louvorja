@@ -14,15 +14,11 @@
     <Apps />
     <AppTrayArea />
   </v-main>
-  <v-main class="d-flex flex-column" v-else>
-    <v-sheet
-      :color="$theme.primary()"
-      width="100%"
-      height="100%"
-      class="d-flex align-center justify-center"
-    >
-      <img src="@/assets/imgs/logo.svg" />
-    </v-sheet>
+  <v-main class="d-flex flex-column bg-main" v-else>
+    <!-- Layout de abas (botão do cabeçalho): logo centralizado no fundo -->
+    <div class="lj-ribbon-watermark">
+      <img src="@/assets/imgs/logo.svg" alt="" aria-hidden="true" />
+    </div>
     <AppTrayArea horizontal />
   </v-main>
 
@@ -58,6 +54,9 @@ export default {
     AppTrayArea,
   },
   mounted() {
+    // Fonte do app web (Noto Sans) só na janela principal — ver fonts.css
+    document.documentElement.classList.add("lj-main-ui");
+
     //Carregar os dados salvos
     this.$userdata.load();
 
@@ -157,6 +156,22 @@ export default {
 </script>
 
 <style>
+.lj-ribbon-watermark {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  user-select: none;
+}
+.lj-ribbon-watermark img {
+  /* Cores originais do logo, centralizado (sem esmaecer) */
+  height: min(45%, 285px);
+  width: auto;
+  max-width: 60%;
+}
+
 main {
   display: flex !important;
   flex: auto !important;

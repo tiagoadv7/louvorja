@@ -8,7 +8,8 @@
         "filter_album": "Álbum",
         "filter_track": "Número",
         "filter_instrumental": "Com Playback",
-        "filter_custom_collections": "Personalizadas"
+        "filter_custom_collections": "Personalizadas",
+        "search_in": "Buscar em"
     },
     "table": {
         "music_name": "Nome",
@@ -21,6 +22,7 @@
         "custom_collections_results": "Resultados em Coletâneas Personalizadas",
         "hymnal_results": "Resultados por número nos Hinários",
         "hymnal_name": "Hinário Adventista",
-        "hymnal_1996_name": "Hinário Adventista - 1996"
+        "hymnal_1996_name": "Hinário Adventista - 1996",
+        "musics": "músicas"
     }
 }

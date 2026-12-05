@@ -586,6 +586,40 @@ function setupIpc(mainWindow) {
   const isSpanishContentFile = (filename) =>
     /^(es_(bible_(book|version)|musics|categories|hymnal)|bible_10\d\d_|album_9\d{3,4}$|music_9\d{5,6}$)/.test(filename);
 
+  const esCategoriesHasAlbums = (cats) =>
+    Array.isArray(cats) && cats.some((c) => Array.isArray(c?.albums) && c.albums.length > 0);
+
+  // Monta es_categories a partir dos album_9xxx.json do disco (coletâneas em
+  // espanhol importadas por scripts/import-albuns-es.mjs). O hinário
+  // (album_9000) não entra: tem módulo próprio.
+  const buildEsCategoriesFromAlbums = (dbDir) => {
+    try {
+      const albums = [];
+      for (const f of fs.readdirSync(dbDir)) {
+        const m = /^album_(9\d{3,4})\.json$/.exec(f);
+        if (!m || m[1] === '9000') continue;
+        let a;
+        try { a = JSON.parse(fs.readFileSync(path.join(dbDir, f), 'utf8')); } catch (_) { continue; }
+        if (!a || !Array.isArray(a.musics) || !a.musics.length) continue;
+        const year = /(\d{4})\s*-/.exec(a.folder_name || '')?.[1] || '';
+        albums.push({
+          id_album: a.id_album || Number(m[1]),
+          name: a.name || '',
+          color: a.color || '#385F73',
+          url_image: a.url_image || '',
+          subtitle: year,
+          // Mais novos primeiro (mesma ordem do catálogo empacotado)
+          order: year ? 10000 - Number(year) : 10000 + Number(m[1]),
+        });
+      }
+      if (!albums.length) return null;
+      return [{ id_category: 90, name: 'CDs Oficiales/Año', slug: 'aym', order: 10, albums }];
+    } catch (e) {
+      console.warn('[IPC] es_categories (reconstrução):', e.message);
+      return null;
+    }
+  };
+
   // Busca e cacheia o JSON de uma música quando ele ainda não existe em disco.
   // Usado pela verificação de arquivos (files:scan-*): sem isso, uma música cujo
   // music_<id>.json nunca foi salvo localmente (comum com o Modo Offline ativo,
@@ -674,12 +708,21 @@ function setupIpc(mainWindow) {
     // em JSON -- antes do SQLite, que devolveria vazio pra IDs que não existem
     // nele.
     if (isSpanishContentFile(filename)) {
+      let data = null;
       try {
         const fp = path.join(getDbDir(), `${filename}.json`);
-        if (fs.existsSync(fp)) return JSON.parse(fs.readFileSync(fp, 'utf8'));
+        if (fs.existsSync(fp)) data = JSON.parse(fs.readFileSync(fp, 'utf8'));
       } catch (e) {
         console.error('[IPC] db:local-get JSON error:', e.message);
       }
+      // Coletâneas em espanhol: se a lista vier sem álbuns (arquivo trocado
+      // pela versão da API, que não tem os álbuns 9xxx), monta a partir dos
+      // album_9xxx.json que estão no disco.
+      if (filename === 'es_categories' && !esCategoriesHasAlbums(data)) {
+        const rebuilt = buildEsCategoriesFromAlbums(getDbDir());
+        if (rebuilt) return rebuilt;
+      }
+      if (data) return data;
     }
 
     // 1. Leitura direta do SQLite — fonte primária quando config/database.db está aberto
@@ -802,6 +845,9 @@ function setupIpc(mainWindow) {
       }
       const dir = getDbDir();
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      // Catálogo em espanhol só existe no disco: a versão da API (ex.:
+      // es_categories sem os álbuns 9xxx) não pode sobrescrever a local.
+      if (isSpanishContentFile(filename) && fs.existsSync(path.join(dir, `${filename}.json`))) return true;
       fs.writeFileSync(path.join(dir, `${filename}.json`), JSON.stringify(data), 'utf8');
       return true;
     } catch (e) {

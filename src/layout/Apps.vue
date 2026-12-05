@@ -1,5 +1,8 @@
 <template>
   <div class="apps">
+    <!-- Layout de tiles (botão do cabeçalho): logo como marca d'água,
+         centralizado, por trás dos tiles e sem capturar cliques -->
+    <img src="@/assets/imgs/logo.svg" class="lj-watermark" alt="" aria-hidden="true" />
     <v-expansion-panels
       v-model="panels_active"
       flat
@@ -24,48 +27,11 @@
           class="ma-0 pa-0"
         >
           <v-container fluid class="ma-0 pa-0">
-            <v-row class="ma-0 pa-0" style="gap: 5px">
-              <template
-                v-for="(module, module_key) in sortModules(group.modules)"
-                :key="module_key"
-              >
-                <v-card
-                  v-if="
-                    (module.language
-                      ? module.language == language
-                      : !module.development || (is_dev && module.development))
-                    && !(module.manifest?.onlineOnlyLanguages?.includes(language) && !is_online)
-                  "
-                  :color="
-                    module.invalid
-                      ? 'error'
-                      : module.development
-                        ? 'warning'
-                        : $theme.primary()
-                  "
-                  @click="$modules.open(module_key)"
-                  class="ma-1"
-                  :width="140"
-                >
-                  <v-card-text
-                    class="d-flex flex-column align-center justify-center h-100 px-0"
-                  >
-                    <v-icon
-                      :icon="module.icon"
-                      color="#FFFFFF"
-                      :size="40"
-                      style="flex: 1"
-                    />
-                    <v-card-title
-                      class="text-center font-weight-light text-title-small"
-                      style="text-wrap: initial"
-                    >
-                      <small>{{ moduleTitle(module) }}</small>
-                    </v-card-title>
-                  </v-card-text>
-                </v-card>
-              </template>
-            </v-row>
+            <AppsGroupTiles
+              :modules="group.modules"
+              :group-key="group_key"
+              :color="groupColor(group_key)"
+            />
           </v-container>
         </v-expansion-panel-text>
       </v-expansion-panel>
@@ -74,8 +40,11 @@
 </template>
 
 <script>
+import AppsGroupTiles from "./AppsGroupTiles.vue";
+
 export default {
   name: "AppsLayout",
+  components: { AppsGroupTiles },
   data: () => ({
     panels_active: [],
   }),
@@ -119,6 +88,18 @@ export default {
     },
   },
   methods: {
+    groupColor(group_key) {
+      // Cores da identidade visual oficial (Manual Prático de Marca), uma
+      // por categoria — mesmas do app web (app-main).
+      return (
+        {
+          musics: "#2f557f", // Denim
+          bible: "#3e8391", // Ming
+          planning: "#4b207f", // Emperor
+          utilities: "#4d7549", // Cool
+        }[group_key] || this.$theme.primary()
+      );
+    },
     moduleTitle(module) {
       if (!module.title) return module.manifest?.name || '';
       const translated = this.$t(module.title);
@@ -146,5 +127,30 @@ export default {
 .apps {
   overflow: auto !important;
   width: 100%;
+}
+
+.lj-watermark {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  height: min(55vh, 420px);
+  width: auto;
+  opacity: 0.08;
+  pointer-events: none;
+  user-select: none;
+  z-index: 0;
+}
+
+/* Painéis transparentes para a marca d'água aparecer por trás dos tiles */
+.apps :deep(.v-expansion-panels) {
+  position: relative;
+  z-index: 1;
+}
+.apps :deep(.v-expansion-panel),
+.apps :deep(.v-expansion-panel__shadow),
+.apps :deep(.v-expansion-panel-title),
+.apps :deep(.v-expansion-panel-text) {
+  background: transparent !important;
 }
 </style>

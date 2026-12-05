@@ -16,19 +16,29 @@
     :index="data.count"
   >
     <template v-slot:header>
-      <div :class="classform.group">
-        <div :class="classform.group_item" style="flex-basis: 600px">
-          <l-search
-            v-model="search"
-            :label="t('inputs.search')"
-            :error="data.filter_count <= 0"
-          />
-        </div>
+      <!-- Visual do app web (app-main) -->
+      <div class="lj-musics__head">
+        <v-text-field
+          v-model="search"
+          :placeholder="t('inputs.search')"
+          :error="!!search && data.filter_count <= 0"
+          :color="$theme.primary()"
+          prepend-inner-icon="mdi-magnify"
+          :append-inner-icon="search ? 'mdi-close-circle' : ''"
+          variant="solo-filled"
+          flat
+          rounded="lg"
+          density="comfortable"
+          hide-details
+          class="lj-musics__search"
+          @click:append-inner="search = ''"
+        />
       </div>
     </template>
 
     <l-table
       v-model="data"
+      class="lj-musics__table lj-musics__table--hymnal"
       :search="search"
       letter=""
       :searchable_fields="{
@@ -42,28 +52,33 @@
     >
       <thead>
         <tr>
-          <th class="text-right">{{ t("table.track") }}</th>
+          <th class="lj-musics__th-icon text-center">Nº</th>
           <th class="text-left">{{ t("table.music_name") }}</th>
           <th class="text-right">{{ t("table.duration") }}</th>
           <th />
         </tr>
       </thead>
       <tbody>
-        <tr v-for="item in data.data" :key="item.id_music">
-          <td class="text-right">
-            {{ item.track }}
-          </td>
-          <!-- Nome + Duração mesclados numa única célula clicável -- mesmo
-               padrão do Álbum/Coletâneas (ver core/album/interface/
-               Index.vue#.am-music-name): clicar executa direto. -->
-          <td colspan="2" class="pa-0">
-            <a class="hy-music-name" @click="playDefault(item)">
-              <span class="hy-music-name-text">{{ item.name }}</span>
-              <span class="hy-music-duration">{{ $datetime.shortTime(item.duration) }}</span>
-            </a>
+        <tr
+          v-for="item in data.data"
+          :key="item.id_music"
+          class="hy-row"
+          @click="playDefault(item)"
+        >
+          <td class="lj-musics__icon-cell">
+            <span class="lj-musics__avatar lj-musics__avatar--num">
+              <span class="lj-musics__num">{{ item.track }}</span>
+              <v-icon icon="mdi-play" class="lj-musics__play" />
+            </span>
           </td>
           <td>
-            <div class="d-flex justify-end">
+            <div class="lj-musics__name">{{ item.name }}</div>
+          </td>
+          <td class="text-right lj-musics__duration">
+            {{ $datetime.shortTime(item.duration) }}
+          </td>
+          <td>
+            <div class="d-flex justify-end lj-musics__actions" @click.stop>
               <l-music-menu-table
                 :id_music="item.id_music"
                 :has_instrumental_music="item.has_instrumental_music"
@@ -74,23 +89,17 @@
       </tbody>
     </l-table>
 
-    <v-alert
-      v-if="search && data.filter_count <= 0"
-      type="error"
-      :text="t('data.not_found')"
-      variant="tonal"
-      border="start"
-      class="ma-2"
-    />
+    <div v-if="search && data.filter_count <= 0" class="lj-musics__empty">
+      <v-icon icon="mdi-music-off" size="40" />
+      <p>{{ t("data.not_found") }}</p>
+    </div>
 
     <template v-slot:footer>
-      <div class="w-100">
-        <div class="text-right">
-          <small>
-            {{ t("data.records") }}:
-            {{ data.filter_count }}
-          </small>
-        </div>
+      <div class="lj-musics__foot justify-end">
+        <span class="lj-musics__count lj-musics__count--always">
+          <b>{{ data.filter_count ?? 0 }}</b>
+          {{ t("data.hymns") }}
+        </span>
       </div>
     </template>
   </l-window>
@@ -101,7 +110,6 @@ import manifest from "../manifest.json";
 
 import LWindow from "@/components/Window.vue";
 import LTable from "@/components/DataTable.vue";
-import LSearch from "@/components/inputs/Search.vue";
 import LMusicMenuTable from "@/components/MusicMenuTable.vue";
 
 export default {
@@ -109,7 +117,6 @@ export default {
   components: {
     LWindow,
     LTable,
-    LSearch,
     LMusicMenuTable,
   },
 
@@ -195,31 +202,8 @@ export default {
 </script>
 
 <style scoped>
-/* Nome+Duração clicáveis -- mesmo padrão do Álbum (ver core/album/interface/
-   Index.vue#.am-music-name), mas tema padrão (sem fundo colorido fixo). */
-.hy-music-name {
-  color: inherit;
-  text-decoration: none;
+/* Linha inteira clicável: executa o hino */
+.hy-row {
   cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  padding: 8px 16px;
-  border-radius: 4px;
-  transition: background-color 0.15s ease;
-}
-.hy-music-name:hover {
-  background-color: rgba(var(--v-theme-on-surface), 0.08);
-}
-.hy-music-name-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.hy-music-duration {
-  flex-shrink: 0;
-  opacity: 0.85;
 }
 </style>
