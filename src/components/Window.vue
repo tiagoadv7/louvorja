@@ -7,6 +7,7 @@
     @click:outside="minimize"
     @keydown.esc="minimize"
     :fullscreen="isFullscreen"
+    :content-class="isFullscreen ? 'lj-fullscreen-content' : undefined"
     :width="isFullscreen ? undefined : w_width"
     :height="isFullscreen ? undefined : w_height"
     :theme="dark ? 'dark' : ''"
@@ -475,5 +476,16 @@ export default {
 .lj-glass-toolbar {
   background: rgba(var(--v-theme-primary), 0.06);
   border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.08);
+}
+</style>
+
+<style>
+/* Tela cheia no app desktop: começa ABAIXO da barra do sistema (#system-bar,
+   região de arrastar a janela). Por cima dela, o Windows engolia os cliques
+   na seta de voltar/botões do topo (só a parte de baixo respondia). */
+body:has(#system-bar) .v-overlay__content.lj-fullscreen-content {
+  top: var(--lj-sysbar-h, 32px) !important;
+  height: calc(100% - var(--lj-sysbar-h, 32px)) !important;
+  max-height: calc(100% - var(--lj-sysbar-h, 32px)) !important;
 }
 </style>

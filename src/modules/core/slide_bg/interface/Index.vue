@@ -467,8 +467,14 @@ const previewContainerStyle = computed(() => ({ backgroundColor: previewBgColor.
 // Estilo da letra de exemplo — mesmos campos usados no slide de verdade
 // (fonte/tamanho/cor + sombra/caixinha), com escala fixa (a prévia é bem
 // menor que a projeção real, então não há um fontSizePc equivalente aqui).
+// Reserva condensada (igual à tela de retorno) em vez de cair na Arial larga
+// enquanto/se a DIN não carregar.
+const PREVIEW_FALLBACK = "'Roboto Condensed', 'Arial Narrow', sans-serif";
+const previewFontReady = ref(0);
 const previewTextStyle = computed(() => ({
-  fontFamily:      font.value || 'DINCondensedBold, sans-serif',
+  fontFamily:      `${(font.value || 'DINCondensedBold').replace(/,?\s*(sans-serif|serif|monospace)\s*$/, '') || 'DINCondensedBold'}, ${PREVIEW_FALLBACK}`,
+  // força recalcular depois que a fonte terminar de carregar
+  '--sbg-font-ready': previewFontReady.value,
   fontSize:        `${fontSize.value}px`,
   color:           fontColor.value || '#FFFFFF',
   textTransform:   'uppercase',
@@ -765,6 +771,14 @@ function resetToDefault() {
 
 // ── Inicialização ─────────────────────────────────────────────────────────
 onMounted(() => {
+  // A DIN (fonte padrão do slide) só é baixada quando algum texto a usa —
+  // carrega explicitamente para a prévia não ficar na fonte reserva.
+  try {
+    document.fonts?.load?.('700 27px DINCondensedBold')
+      .then(() => { previewFontReady.value++; })
+      .catch(() => {});
+  } catch (_) { /* */ }
+
   loadFromUserdata(); // carrega imageUrl, videoUrl, font, etc. do userdata
 
   // bgType reflete o ESTADO ATUAL DO SLIDE (localStorage) — não o userdata salvo.

@@ -14,11 +14,17 @@
     <Apps />
     <AppTrayArea />
   </v-main>
-  <v-main class="d-flex flex-column bg-main" v-else>
-    <!-- Layout de abas (botão do cabeçalho): logo centralizado no fundo -->
-    <div class="lj-ribbon-watermark">
-      <img src="@/assets/imgs/logo.svg" alt="" aria-hidden="true" />
-    </div>
+  <v-main class="d-flex flex-column" v-else>
+    <!-- Layout de abas (botão do cabeçalho): fundo na cor do tema escolhido
+         (claro ou escuro, como nas versões anteriores) com o logo no centro -->
+    <v-sheet
+      :color="$theme.primary()"
+      width="100%"
+      height="100%"
+      class="d-flex align-center justify-center"
+    >
+      <img src="@/assets/imgs/logo.svg" class="lj-ribbon-logo" alt="" aria-hidden="true" />
+    </v-sheet>
     <AppTrayArea horizontal />
   </v-main>
 
@@ -156,20 +162,12 @@ export default {
 </script>
 
 <style>
-.lj-ribbon-watermark {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.lj-ribbon-logo {
+  /* Cores originais do logo, centralizado */
+  max-height: min(45%, 285px);
+  max-width: 60%;
   pointer-events: none;
   user-select: none;
-}
-.lj-ribbon-watermark img {
-  /* Cores originais do logo, centralizado (sem esmaecer) */
-  height: min(45%, 285px);
-  width: auto;
-  max-width: 60%;
 }
 
 main {

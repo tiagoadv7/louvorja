@@ -9,6 +9,8 @@
       :image="slide.url_image ? $path.file(slide.url_image) : null"
       :image_position="slide.image_position"
     />
+    <!-- Música fechada: volta para o fundo de tela fixo (se ligado) -->
+    <WallpaperScreen v-else-if="wallpaper.enabled" :config="wallpaper" />
   </transition>
 </template>
 
@@ -16,11 +18,13 @@
 import manifest from "../manifest.json";
 
 import LSlide from "@/components/Slide.vue";
+import WallpaperScreen from "@/modules/core/wallpaper/components/WallpaperScreen.vue";
 
 export default {
   name: "PopupMediaPage",
   components: {
     LSlide,
+    WallpaperScreen,
   },
   computed: {
     /* COMPUTEDS OBRIGATÓRIAS - INÍCIO */
@@ -34,6 +38,9 @@ export default {
     /* COMPUTEDS OBRIGATÓRIAS - FIM */
     config() {
       return this.$media.config();
+    },
+    wallpaper() {
+      return this.$userdata.get("modules.wallpaper") || {};
     },
     slide_index() {
       return this.config.slide_index;

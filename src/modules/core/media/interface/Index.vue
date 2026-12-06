@@ -379,16 +379,18 @@ export default {
   flex-direction: column;
   gap: 6px;
 }
+/* Mesmo tamanho/peso da letra na lista de antes do visual novo (16px, médio) */
 .lj-slides__text {
-  font-size: 0.8rem;
-  line-height: 1.35;
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.4;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 .lj-slides__text--cover {
-  font-size: 0.9rem;
+  font-size: 1rem;
   font-weight: 700;
 }
 .lj-slides__progress {

@@ -41,4 +41,18 @@ export default {
 .ct-bottom-sheet .v-overlay__content {
   box-shadow: none !important;
 }
+/* Centralizada com margem nas laterais, igual ao app web (app-main):
+   não ocupa mais a tela toda em monitores largos. */
+.ct-bottom-sheet > .v-overlay__content {
+  max-width: min(1400px, calc(100% - 48px)) !important;
+  margin: 0 auto;
+  left: 0;
+  right: 0;
+}
+/* Blocos de personalização centralizados na barra (com rolagem lateral
+   quando não couberem, igual antes — o conteúdo só cresce além da largura
+   quando precisa, e aí a centralização não se aplica). */
+.ct-bottom-sheet .__customization_tools .v-slide-group__content {
+  justify-content: center;
+}
 </style>

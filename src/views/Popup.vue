@@ -32,6 +32,13 @@
            "Dividir a tela" ativa (helpers/Layers.js), encolhe para a metade
            esquerda e a camada fica com a direita. -->
       <div class="popup-main" :style="mainAreaStyle">
+        <!-- Nada projetado: fundo de tela fixo (módulo "Fundo de tela",
+             desligado por padrão — sem ele a janela continua transparente). -->
+        <transition name="module-crossfade">
+          <div v-if="showWallpaper" class="module-crossfade-item">
+            <WallpaperScreen :config="wallpaper" />
+          </div>
+        </transition>
         <transition name="module-crossfade">
           <div v-if="moduleComponent" :key="module" class="module-crossfade-item">
             <component :is="moduleComponent" style="width: 100%; height: 100%;" />
@@ -76,6 +83,7 @@
 import { defineAsyncComponent } from "vue";
 import WebLinkFrame from "@/components/WebLinkFrame.vue";
 import ImageOverlayPopup from "@/modules/image_overlay/interface/Popup.vue";
+import WallpaperScreen from "@/modules/core/wallpaper/components/WallpaperScreen.vue";
 import $layers from "@/helpers/Layers";
 
 // Componentes das camadas (helpers/Layers.js) — um por módulo, reaproveitado
@@ -95,6 +103,7 @@ export default {
   name: "PopupPage",
   components: {
     ImageOverlayPopup,
+    WallpaperScreen,
   },
   data: () => ({
     module: null,
@@ -107,6 +116,14 @@ export default {
     _revealTimer: null,
   }),
   computed: {
+    wallpaper() {
+      return this.$userdata.get("modules.wallpaper") || {};
+    },
+    // Só na projeção (não nas janelas de utilitário) e quando nada está
+    // projetado — o próprio "Projetar agora" do módulo usa popup_module.
+    showWallpaper() {
+      return !this.isUtility && !this.module && !!this.wallpaper.enabled;
+    },
     moduleComponent() {
       const mod = this.module;
       if (!mod) return null;

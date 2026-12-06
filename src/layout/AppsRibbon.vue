@@ -5,17 +5,26 @@
        elementos internos (abas e tiles dos módulos, ver rounded="lg" abaixo). -->
   <v-card flat :rounded="0">
     <v-sheet color="red">
-      <v-tabs v-model="tab" :bg-color="$theme.primary()" :border="0">
+      <!-- Visual do app web (app-main): aba selecionada como uma "pasta"
+           na cor do fundo, emendada na faixa dos módulos logo abaixo. -->
+      <v-tabs
+        v-model="tab"
+        :bg-color="$theme.primary()"
+        :border="0"
+        hide-slider
+        height="38"
+        density="compact"
+        class="lj-ribbon-tabs"
+      >
         <v-tab
           v-for="(group, group_key) in module_group"
           :key="group_key"
           :value="group_key"
           v-show="countModules(group.modules) != 0"
           show-arrows
-          rounded="lg"
-          class="px-8"
+          class="px-5 lj-ribbon-tab"
+          selected-class="lj-ribbon-tab--active"
         >
-          <v-icon v-if="group.icon" size="18" start>{{ group.icon }}</v-icon>
           {{ $t(group.title) }}
         </v-tab>
       </v-tabs>
@@ -35,6 +44,7 @@
             <v-card
               flat
               rounded="lg"
+              class="lj-ribbon-app"
               v-if="
                 (module.language
                   ? module.language == language
@@ -130,3 +140,41 @@ export default {
   },
 };
 </script>
+
+<style scoped>
+/* Aba selecionada: "pasta" na cor do fundo emendada na área dos módulos
+   (mesmo visual do app web — app-main/src/layout/AppsRibbon.vue). */
+.lj-ribbon-tabs :deep(.lj-ribbon-tab) {
+  border-radius: 10px 10px 0 0;
+  margin-top: 4px;
+  height: calc(100% - 4px) !important;
+  min-width: 0;
+  font-size: 0.85rem;
+  letter-spacing: 0.01em;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+/* Abas não selecionadas: texto branco sobre a cor do tema */
+.lj-ribbon-tabs :deep(.lj-ribbon-tab) {
+  color: #fff !important;
+}
+/* Selecionada: mesma cor de fundo e de texto da faixa dos módulos abaixo
+   (texto branco no tema escuro, igual a "Coletâneas", "Músicas" etc.) */
+.lj-ribbon-tabs :deep(.lj-ribbon-tab.lj-ribbon-tab--active) {
+  background-color: rgb(var(--v-theme-surface)) !important;
+  color: rgb(var(--v-theme-on-surface)) !important;
+  font-weight: 600;
+}
+.lj-ribbon-tabs :deep(.lj-ribbon-tab--active .v-btn__overlay) {
+  opacity: 0 !important;
+}
+/* Hover dos módulos: tom suave da cor do tema em vez do cinza padrão */
+.lj-ribbon-app {
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+.lj-ribbon-app:not(.bg-warning):not(.bg-error):hover {
+  background-color: rgba(var(--v-theme-primary), 0.1) !important;
+}
+.lj-ribbon-app:not(.bg-warning):not(.bg-error) :deep(.v-card__overlay) {
+  display: none;
+}
+</style>

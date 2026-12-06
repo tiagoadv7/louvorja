@@ -89,6 +89,14 @@
           <button class="lt-btn-icon" title="Copiar p/ Outros Dias" :disabled="!hasSelected" @click="openCopyToDays()">
             <v-icon size="18">mdi-content-copy</v-icon>
           </button>
+          <button
+            class="lt-btn-icon"
+            :title="(bulkCatsCollapse ? 'Recolher' : 'Expandir') + ' categorias (as selecionadas ou, sem seleção, todas)'"
+            :disabled="!hasCategories"
+            @click="toggleCatsBulk"
+          >
+            <v-icon size="18">{{ bulkCatsCollapse ? 'mdi-arrow-collapse-vertical' : 'mdi-arrow-expand-vertical' }}</v-icon>
+          </button>
         </div>
       </div>
 
@@ -113,9 +121,67 @@
             </div>
           </div>
 
+          <!-- Concluídos que não estão abaixo de nenhuma categoria: recolhem
+               para esta faixa no topo (mesmo efeito sanfona das categorias). -->
+          <button
+            v-if="dayItems.length && doneGroups.counts[TOP_GROUP]"
+            class="lt-done-top"
+            :class="{ 'lt-done-top--open': isDoneGroupOpen(TOP_GROUP) }"
+            @click="toggleDoneGroup(TOP_GROUP)"
+          >
+            <v-icon size="16" color="success">mdi-check-circle</v-icon>
+            <span>Concluídos</span>
+            <span class="lt-done-count">{{ doneGroups.counts[TOP_GROUP] }}</span>
+            <v-icon size="18" class="lt-done-chevron">mdi-chevron-down</v-icon>
+          </button>
+
+          <!-- Categorias recolhidas: sobem juntas para este bloco no topo,
+               como um menu "hambúrguer". Clicar abre a lista; clicar numa
+               categoria dela a devolve para o lugar dela na lista. -->
+          <div
+            v-if="dayItems.length && collapsedCatList.length"
+            class="lt-cats-menu"
+            :class="{ 'lt-cats-menu--open': catsMenuOpen }"
+          >
+            <button class="lt-cats-menu__head" @click="catsMenuOpen = !catsMenuOpen">
+              <v-icon size="18">mdi-menu</v-icon>
+              <span>Categorias recolhidas</span>
+              <span class="lt-cats-menu__count">{{ collapsedCatList.length }}</span>
+              <span class="lt-cats-menu__dots">
+                <span
+                  v-for="c in collapsedCatList.slice(0, 12)"
+                  :key="c.id"
+                  :style="{ background: c.color }"
+                />
+              </span>
+              <v-icon size="18" class="lt-done-chevron">mdi-chevron-down</v-icon>
+            </button>
+            <div class="lt-cats-menu__body">
+              <div class="lt-cats-menu__inner">
+                <button
+                  v-for="c in collapsedCatList"
+                  :key="c.id"
+                  class="lt-cats-menu__item"
+                  :style="{ background: c.color, color: categoriaContrastColor(c.color) }"
+                  :title="'Mostrar ' + c.name"
+                  @click="setCatOpen([c.id], true)"
+                >
+                  <v-icon size="15">{{ categoriaIcon(c.name) }}</v-icon>
+                  <span class="lt-cats-menu__name">{{ c.name }}</span>
+                  <span class="lt-cats-menu__n">
+                    {{ catItemCount(c.id) }} {{ catItemCount(c.id) === 1 ? 'item' : 'itens' }}
+                  </span>
+                </button>
+                <button class="lt-cats-menu__all" @click="setCatOpen(collapsedCatList.map(c => c.id), true)">
+                  <v-icon size="15">mdi-arrow-expand-vertical</v-icon> Mostrar todas
+                </button>
+              </div>
+            </div>
+          </div>
+
           <!-- Items list -->
           <draggable
-            v-else
+            v-if="dayItems.length"
             v-model="dayItems"
             item-key="id"
             handle=".lt-drag-handle"
@@ -129,13 +195,16 @@
                   'lt-item--done':     item.done,
                   'lt-item--locked':   item.locked,
                   'lt-item--categoria': item.type === 'categoria',
+                  'lt-item--collapsed': isItemCollapsed(item, idx),
                 }]"
                 :style="{
-                  border: `2px solid ${item.color}`,
+                  border: item.type === 'categoria' ? `2px solid ${item.color}` : undefined,
+                  '--lt-item-color': item.color,
                   background: item.type === 'categoria' ? item.color : undefined,
                   '--lt-cat-fg': item.type === 'categoria' ? categoriaContrastColor(item.color) : undefined,
                 }"
-                @click="onItemRowClick(item, idx)"
+                @click="onItemRowClick(item, idx, $event)"
+                @dblclick="item.type === 'categoria' && collapseMarkedCats(item.id)"
               >
 
                 <button v-if="item.type !== 'categoria'" class="lt-status-btn" @click.stop="toggleDone(idx)">
@@ -160,7 +229,7 @@
                      embaixo. Outros tipos (categoria, link, mídia, arquivo)
                      continuam com nome e tipo soltos, sem esse wrapper. -->
                 <div v-if="item.type === 'musica'" class="lt-item-info">
-                  <div class="lt-item-name-group" @click="onMusicNameClick(item, idx, $event)">
+                  <div class="lt-item-name-group">
                     <div class="lt-item-name">{{ item.name }}</div>
                     <div class="lt-item-sub">{{ itemTypeLabel(item) }}</div>
                   </div>
@@ -169,9 +238,35 @@
                   <div :class="['lt-item-name', { 'lt-item-name--categoria': item.type === 'categoria' }]">
                     <v-icon v-if="item.type === 'categoria'" size="15" class="lt-cat-icon">{{ categoriaIcon(item.name) }}</v-icon>
                     {{ item.name }}
+                    <v-icon
+                      v-if="item.type === 'categoria' && catItemCount(item.id)"
+                      size="18"
+                      class="lt-cat-chevron"
+                      :class="{ 'lt-cat-chevron--closed': !catHasVisibleItems(item.id) }"
+                      :title="catHasVisibleItems(item.id) ? 'Esconder itens' : 'Mostrar itens'"
+                      @click.stop="toggleCatItems(item.id)"
+                      @dblclick.stop
+                    >mdi-chevron-down</v-icon>
                   </div>
                   <div v-if="item.type !== 'categoria'" class="lt-item-sub">{{ itemTypeLabel(item) }}</div>
                 </div>
+                <span
+                  v-if="item.type === 'categoria' && isCatCollapsed(item.id) && catItemCount(item.id)"
+                  class="lt-cat-hidden"
+                >
+                  {{ catItemCount(item.id) }} {{ catItemCount(item.id) === 1 ? 'item' : 'itens' }}
+                </span>
+                <button
+                  v-if="item.type === 'categoria' && doneGroups.counts[item.id] && !isCatCollapsed(item.id)"
+                  class="lt-cat-done"
+                  :class="{ 'lt-cat-done--open': isDoneGroupOpen(item.id) }"
+                  :title="isDoneGroupOpen(item.id) ? 'Recolher concluídos' : 'Mostrar concluídos'"
+                  @click.stop="toggleDoneGroup(item.id)"
+                >
+                  <v-icon size="14">mdi-check-circle</v-icon>
+                  {{ doneGroups.counts[item.id] }} {{ doneGroups.counts[item.id] === 1 ? 'concluído' : 'concluídos' }}
+                  <v-icon size="16" class="lt-done-chevron">mdi-chevron-down</v-icon>
+                </button>
                 <div class="lt-item-dur" v-if="item.duration">
                   {{ activeTimer && activeTimer.itemId === item.id ? activeTimerLabel : formatDur(item.duration) }}
                 </div>
@@ -1131,6 +1226,12 @@ export default {
     clearAllDialog: false,
     listDragOver:  false,
     notesDragWidth: null,
+    TOP_GROUP:     '__top',
+    // Grupos de concluídos abertos (id da categoria ou TOP_GROUP) — por
+    // padrão ficam recolhidos dentro da categoria; não é salvo.
+    openDoneGroups: {},
+    hiddenItemsCats: {},   // seções com os itens escondidos pela seta
+    catsMenuOpen: false,
 
     // Cronômetro de execução do item que está tocando (música/mídia/áudio/
     // apresentação) — não persistido de propósito: se a liturgia for fechada
@@ -1209,6 +1310,35 @@ export default {
     },
 
     hasSelected() { return this.dayItems.some(i => i.selected); },
+    // Categorias recolhidas (por id) — salvo nas configurações para não
+    // reabrir tudo ao fechar a Liturgia ou trocar de dia.
+    collapsedCats: {
+      get() { return this.$userdata.get('modules.liturgia.collapsed_categories') || {}; },
+      set(v) { this.$userdata.set('modules.liturgia.collapsed_categories', v); },
+    },
+    collapsedCatList() {
+      return this.dayItems.filter(i => i.type === 'categoria' && this.isCatCollapsed(i.id));
+    },
+    hasCategories() { return this.dayItems.some(i => i.type === 'categoria'); },
+    bulkCatsCollapse() {
+      const cats = this.dayItems.filter(i => i.type === 'categoria');
+      const target = cats.some(c => c.selected) ? cats.filter(c => c.selected) : cats;
+      return target.some(c => this.catHasVisibleItems(c.id));
+    },
+    // Para cada item, a categoria acima dele (ou TOP_GROUP) e quantos itens
+    // concluídos cada categoria tem — os concluídos "encolhem" para dentro
+    // da categoria e a lista mostra embaixo só o que ainda não foi usado.
+    doneGroups() {
+      const keys = [];
+      const counts = {};
+      let group = this.TOP_GROUP;
+      for (const it of this.dayItems) {
+        if (it.type === 'categoria') group = it.id;
+        keys.push(group);
+        if (it.done && it.type !== 'categoria') counts[group] = (counts[group] || 0) + 1;
+      }
+      return { keys, counts };
+    },
     copyDaysOptions() {
       return [...DAYS, { key: 'avulsa', label: 'Avulsa' }].filter(d => d.key !== this.currentDay);
     },
@@ -1737,8 +1867,19 @@ export default {
     // Para mídia de áudio/vídeo, a linha inteira reproduz o item (a seleção
     // continua acessível pelo checkbox do badge, que já tem @click.stop).
     // Para os demais tipos, o clique na linha continua selecionando.
-    onItemRowClick(item, idx) {
-      if ((item.type === 'midia' || item.type === 'arquivo') && this.isPlayable(item)) {
+    onItemRowClick(item, idx, event) {
+      // Ctrl/Shift + clique sempre seleciona (inclusive músicas, cuja linha
+      // inteira executa — igual à lista de músicas e aos hinários).
+      if (event && (event.ctrlKey || event.metaKey || event.shiftKey)) {
+        if (item.type === 'categoria') this.toggleSelectCategory(idx);
+        else this.toggleSelect(idx);
+      } else if (item.type === 'categoria') {
+        // Clique simples na categoria marca/desmarca (com os itens dela);
+        // clique duplo recolhe as marcadas para o bloco do topo.
+        this.toggleSelectCategory(idx);
+      } else if (item.type === 'musica') {
+        this.onMusicNameClick(item, idx, event);
+      } else if ((item.type === 'midia' || item.type === 'arquivo') && this.isPlayable(item)) {
         this.playItem(item, idx);
       } else if (item.type === 'link' && item.url) {
         // Link adicionado: clicar nele reproduz (YouTube alterna play/pausa,
@@ -1776,6 +1917,81 @@ export default {
       } else {
         this.openPendingPicker(idx, 'audio');
       }
+    },
+    isDoneGroupOpen(key) { return !!this.openDoneGroups[key]; },
+    toggleDoneGroup(key) {
+      this.openDoneGroups = { ...this.openDoneGroups, [key]: !this.openDoneGroups[key] };
+    },
+    isCatCollapsed(id) { return !!this.collapsedCats[id]; },
+    // Seção "aberta" = tem algum item aparecendo. Se todos os itens já
+    // foram concluídos, eles ficam escondidos no chip "N concluídos" — o
+    // clique na categoria precisa mostrá-los também, senão nada aparece.
+    catHasVisibleItems(id) {
+      const keys = this.doneGroups.keys;
+      return this.dayItems.some((it, i) => keys[i] === id && it.type !== 'categoria' && !this.isItemCollapsed(it, i));
+    },
+    setCatOpen(ids, open) {
+      const cats = { ...this.collapsedCats };
+      const done = { ...this.openDoneGroups };
+      ids.forEach(id => {
+        if (open) { delete cats[id]; done[id] = true; delete this.hiddenItemsCats[id]; }
+        else { cats[id] = true; done[id] = false; }
+      });
+      this.collapsedCats = cats;
+      this.openDoneGroups = done;
+    },
+    // Duplo clique numa categoria: recolhe ela e todas as categorias marcadas
+    // para o bloco "Categorias recolhidas" no topo, desmarcando-as (para
+    // nada escondido ficar selecionado e ser apagado/copiado sem querer).
+    collapseMarkedCats(id) {
+      const keys = this.doneGroups.keys;
+      const ids = new Set(this.dayItems.filter(i => i.type === 'categoria' && i.selected).map(i => i.id));
+      ids.add(id);
+      this.dayItems = this.dayItems.map((it, i) =>
+        (it.selected && (ids.has(it.id) || ids.has(keys[i]))) ? { ...it, selected: false } : it);
+      this.setCatOpen([...ids], false);
+      window.getSelection?.()?.removeAllRanges();
+    },
+    // Seta da categoria: mostra/esconde os itens dela no lugar (inclusive os
+    // concluídos), sem mandar a categoria para o bloco do topo.
+    toggleCatItems(id) {
+      const show = !this.catHasVisibleItems(id);
+      const hide = { ...this.hiddenItemsCats };
+      if (show) delete hide[id]; else hide[id] = true;
+      this.hiddenItemsCats = hide;
+      this.openDoneGroups = { ...this.openDoneGroups, [id]: show };
+    },
+    toggleCat(id) {
+      this.setCatOpen([id], !this.catHasVisibleItems(id));
+    },
+    // Botão da barra: recolhe/expande várias categorias de uma vez — as
+    // categorias selecionadas (Ctrl+clique) ou, sem seleção, todas do dia.
+    toggleCatsBulk() {
+      const cats = this.dayItems.filter(i => i.type === 'categoria');
+      const target = cats.some(c => c.selected) ? cats.filter(c => c.selected) : cats;
+      if (!target.length) return;
+      const collapse = target.some(c => this.catHasVisibleItems(c.id));
+      this.setCatOpen(target.map(c => c.id), !collapse);
+    },
+    catItemCount(id) {
+      return this.doneGroups.keys.filter((k, i) => k === id && this.dayItems[i].type !== 'categoria').length;
+    },
+    // Ctrl+clique na categoria: seleciona/desmarca a categoria junto com os
+    // itens dela (para copiar a seção inteira para outros dias).
+    toggleSelectCategory(idx) {
+      const cat = this.dayItems[idx];
+      const value = !cat.selected;
+      const keys = this.doneGroups.keys;
+      this.dayItems = this.dayItems.map((it, i) =>
+        i === idx || (keys[i] === cat.id && it.type !== 'categoria') ? { ...it, selected: value } : it);
+    },
+    isItemCollapsed(item, idx) {
+      // Categoria recolhida sai da lista e sobe para o bloco do topo
+      if (item.type === 'categoria') return this.isCatCollapsed(item.id);
+      if (this.hiddenItemsCats[this.doneGroups.keys[idx]]) return true;
+      if (this.isCatCollapsed(this.doneGroups.keys[idx])) return true;
+      if (!item.done) return false;
+      return !this.isDoneGroupOpen(this.doneGroups.keys[idx]);
     },
     toggleDone(idx) {
       if (this.dayItems[idx]?.type === 'categoria') return;
@@ -2418,26 +2634,220 @@ export default {
   line-height: 1.5;
 }
 /* Item rows */
-.lt-list { flex: 1; }
+.lt-list { flex: 1; padding: 6px 10px 10px; }
 
+/* Linhas no mesmo visual da lista de músicas (assets/styles/music-list.css):
+   54px, separador fino, hover tingido com a cor principal, ícone em
+   quadradinho arredondado. Categorias continuam como faixa colorida. */
 .lt-item {
   display: flex;
   align-items: center;
   cursor: pointer;
-  transition: background 0.1s, outline-color 0.1s;
-  min-height: 44px;
-  margin-bottom: 3px;
-  border-radius: 4px;
+  min-height: 54px;
+  max-height: 120px;
+  border-radius: 10px;
   box-sizing: border-box;
+  border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.06);
   outline: 2px solid transparent;
-  outline-offset: -1px;
+  outline-offset: -2px;
+  overflow: hidden;
+  transition:
+    background 0.15s ease,
+    outline-color 0.15s ease,
+    max-height 0.38s cubic-bezier(0.4, 0, 0.2, 1),
+    min-height 0.38s cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 0.28s ease,
+    transform 0.38s cubic-bezier(0.4, 0, 0.2, 1),
+    margin 0.38s ease;
 }
-.lt-item:hover { background: rgba(var(--v-theme-on-surface), 0.04); }
+.lt-item:not(.lt-item--categoria):hover { background: rgba(var(--v-theme-primary), 0.06); }
 .lt-item--selected {
   background: rgba(var(--v-theme-primary), 0.16) !important;
   outline-color: rgb(var(--v-theme-primary));
 }
-.lt-item--done .lt-item-name { text-decoration: line-through; opacity: 0.4; }
+.lt-item--done .lt-item-name { text-decoration: line-through; opacity: 0.45; }
+.lt-item--done .lt-item-icon-badge { opacity: 0.5; }
+
+/* Concluído: efeito sanfona — a linha encolhe para cima, para dentro da
+   categoria (que mostra "N concluídos"), e a lista que falta usar sobe. */
+.lt-item.lt-item--collapsed {
+  max-height: 0;
+  min-height: 0;
+  opacity: 0;
+  transform: translateY(-14px) scaleY(0.6);
+  transform-origin: top;
+  border-bottom-width: 0;
+  pointer-events: none;
+}
+/* Categoria selecionada mantém a própria cor (o fundo é inline); só ganha
+   um contorno na cor do texto dela para indicar a seleção. */
+.lt-item--categoria.lt-item--selected {
+  background: var(--lt-item-color) !important;
+  outline: 2px solid var(--lt-cat-fg);
+  outline-offset: -4px;
+}
+.lt-item--categoria:hover { filter: brightness(1.08); }
+.lt-cat-hidden {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  margin-right: 6px;
+  border-radius: 999px;
+  color: var(--lt-cat-fg);
+  background: rgba(128, 128, 128, 0.3);
+  white-space: nowrap;
+}
+.lt-cat-chevron {
+  color: var(--lt-cat-fg) !important;
+  margin-left: 6px;
+  transition: transform 0.25s ease;
+}
+.lt-cat-chevron--closed { transform: rotate(-90deg); }
+.lt-item--categoria {
+  user-select: none;
+  min-height: 44px;
+  margin: 10px 0 4px;
+  border-bottom: none;
+}
+.lt-item--categoria:first-child { margin-top: 0; }
+.lt-item.lt-item--categoria.lt-item--collapsed { margin: 0; border-width: 0 !important; }
+
+/* Chip "N concluídos" na categoria e faixa do topo (sem categoria) */
+.lt-cat-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  margin-right: 6px;
+  padding: 3px 6px 3px 9px;
+  border: none;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--lt-cat-fg);
+  background: rgba(128, 128, 128, 0.28);
+  animation: lt-done-pop 0.4s ease;
+}
+.lt-cat-done:hover { background: rgba(128, 128, 128, 0.42); }
+.lt-done-chevron { transition: transform 0.25s ease; }
+.lt-cat-done--open .lt-done-chevron,
+.lt-done-top--open .lt-done-chevron { transform: rotate(180deg); }
+@keyframes lt-done-pop {
+  0% { transform: scale(0.7); opacity: 0; }
+  60% { transform: scale(1.08); opacity: 1; }
+  100% { transform: scale(1); }
+}
+/* Bloco "hambúrguer" das categorias recolhidas */
+.lt-cats-menu {
+  flex-shrink: 0; /* a lista é flex em coluna: sem isso, com muitos itens o bloco era esmagado até virar só uma linha */
+  margin: 8px 10px 4px;
+  border-radius: 10px;
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.14);
+  background: rgba(var(--v-theme-on-surface), 0.04);
+  overflow: hidden;
+  animation: lt-done-pop 0.4s ease;
+}
+.lt-cats-menu__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgb(var(--v-theme-on-surface));
+  text-align: left;
+  cursor: pointer;
+}
+.lt-cats-menu :where(button) { border: 0; outline: none; background-color: transparent; font-family: inherit; }
+.lt-cats-menu button:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: -2px; }
+.lt-cats-menu__head:hover { background: rgba(var(--v-theme-primary), 0.08); }
+.lt-cats-menu__count {
+  min-width: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  text-align: center;
+  color: rgb(var(--v-theme-on-primary));
+  background: rgb(var(--v-theme-primary));
+}
+.lt-cats-menu__dots { display: inline-flex; gap: 4px; margin-left: 4px; }
+.lt-cats-menu__dots > span { width: 10px; height: 10px; border-radius: 3px; }
+.lt-cats-menu__head .lt-done-chevron { margin-left: auto; transition: transform 0.25s ease; }
+.lt-cats-menu--open .lt-cats-menu__head .lt-done-chevron { transform: rotate(180deg); }
+/* Abre/fecha em sanfona (grid 0fr -> 1fr anima a altura automática) */
+.lt-cats-menu__body {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.lt-cats-menu--open .lt-cats-menu__body { grid-template-rows: 1fr; }
+.lt-cats-menu__inner {
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 8px;
+}
+.lt-cats-menu--open .lt-cats-menu__inner { padding: 0 8px 8px; }
+.lt-cats-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transition: filter 0.15s ease;
+}
+.lt-cats-menu__item:hover { filter: brightness(1.1); }
+.lt-cats-menu__name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lt-cats-menu__n { font-size: 11px; font-weight: 600; opacity: 0.8; }
+.lt-cats-menu__all {
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: rgb(var(--v-theme-primary));
+  cursor: pointer;
+}
+.lt-cats-menu__all:hover { background: rgba(var(--v-theme-primary), 0.1); }
+.lt-done-top {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 10px 0;
+  padding: 8px 12px;
+  border: 1px solid rgba(var(--v-theme-success), 0.3);
+  border-radius: 10px;
+  background: rgba(var(--v-theme-success), 0.08);
+  color: rgb(var(--v-theme-on-surface));
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  animation: lt-done-pop 0.4s ease;
+}
+.lt-done-top:hover { background: rgba(var(--v-theme-success), 0.14); }
+.lt-done-top .lt-done-chevron { margin-left: auto; }
+.lt-done-count {
+  min-width: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  text-align: center;
+  color: #fff;
+  background: rgb(var(--v-theme-success));
+}
 
 .lt-drag-handle {
   cursor: grab;
@@ -2462,9 +2872,9 @@ export default {
 .lt-status-off { color: rgba(var(--v-theme-on-surface), 0.3); }
 
 .lt-item-icon-badge {
-  width: 32px;
-  height: 32px;
-  border-radius: 7px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2477,7 +2887,9 @@ export default {
 
 .lt-item-info { flex: 1; overflow: hidden; padding: 5px 4px 5px 0; }
 .lt-item-name {
-  font-size: 13px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.25;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2505,9 +2917,7 @@ export default {
   border-radius: 4px;
   transition: background-color 0.15s ease;
 }
-.lt-item-name-group:hover {
-  background-color: rgba(var(--v-theme-on-surface), 0.08);
-}
+/* O clique/hover agora é da linha inteira (igual à lista de músicas) */
 
 /* Linhas de categoria têm cor de fundo sólida escolhida pelo usuário —
    texto/ícones fixos na cor do tema (on-surface) podem ficar ilegíveis
@@ -2529,7 +2939,7 @@ export default {
   opacity: 1;
   background: rgba(128, 128, 128, 0.25);
 }
-.lt-item-sub  { font-size: 11px; color: rgba(var(--v-theme-on-surface), 0.45); }
+.lt-item-sub  { font-size: 12px; margin-top: 1px; color: rgba(var(--v-theme-on-surface), 0.55); }
 .lt-item-dur  { font-size: 11px; color: rgba(var(--v-theme-on-surface), 0.45); padding: 0 8px; white-space: nowrap; }
 .lt-item-lock { opacity: 0.4; margin-right: 4px; }
 
