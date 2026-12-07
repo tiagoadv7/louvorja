@@ -170,6 +170,9 @@ if (!gotLock) {
     const sljaPath = extractSljaPath(argv);
     if (sljaPath) openSljaFile(sljaPath);
   });
+  // Antes do 'ready' (o Chromium ainda não abriu os caches de GPU)
+  Store.init();
+  wipeGpuCachesIfRequested();
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -291,9 +294,104 @@ function reloadOnCrash(win, url, label) {
 // net::ERR_NETWORK_CHANGED — no modo dev até as do servidor local (vuetify.js,
 // store...), e aí o main.js não roda. Também cobre a página principal que nem
 // chega a carregar (did-fail-load). Recarrega sozinho, com limite.
-function watchBlankPage(win, url, label) {
+//
+// Depois de montado, segue vigiando (a tela também "some" com o app já aberto,
+// horas depois — sem nada no log). Recuperação em degraus:
+//   1º redesenha  →  2º recarrega  →  3º limpa o cache e recarrega
+// opts.strict: a janela nunca pode ficar sem nada visível (principal e
+//   utilitários). Projeção/retorno/PiP ficam pretos de propósito, então
+//   nelas só conta "o app desmontou".
+// opts.capture: confere também a imagem real da janela (pega o caso em que o
+//   DOM está lá mas o compositor/GPU não desenha). Esse sinal só redesenha —
+//   nunca recarrega, porque recarregar a principal pararia a música tocando.
+
+// Script rodado na página: 'unmounted' (Vue sumiu), 'empty' (nada visível
+// nos pontos de amostra) ou 'ok'.
+const BLANK_PROBE = `(() => {
+  const app = document.querySelector('#app');
+  if (!window.__ljaMounted && !(app && app.childElementCount)) return 'unmounted';
+  if (app && !app.childElementCount) return 'unmounted';
+  if (!__STRICT__) return 'ok';
+  const W = innerWidth, H = innerHeight;
+  if (!W || !H || document.hidden) return 'ok';
+  const pts = [[.5,.5],[.2,.3],[.8,.3],[.2,.75],[.8,.75],[.5,.03],[.03,.5]];
+  // Só vale conteúdo do app ou um diálogo aberto: o Vuetify põe camadas de
+  // tela inteira fora do #app (fundo, contêiner de overlays) que "cobrem" a
+  // tela mesmo com o app sumido.
+  const counts = (el) => (app && app.contains(el) && el !== app) || !!el.closest('.v-overlay--active .v-overlay__content');
+  for (const [x, y] of pts) {
+    for (const el of document.elementsFromPoint(W * x, H * y)) {
+      if (!counts(el)) continue;
+      let visible = true;
+      for (let e = el; e && e !== document.documentElement; e = e.parentElement) {
+        const cs = getComputedStyle(e);
+        if (cs.visibility === 'hidden' || cs.display === 'none' || Number(cs.opacity) < 0.05) { visible = false; break; }
+      }
+      if (visible) return 'ok';
+    }
+  }
+  return 'empty';
+})()`;
+
+// Imagem da janela de uma cor só (tudo preto/branco do fundo)? null = não deu
+// para saber (minimizada, oculta, captura vazia).
+async function isWindowImageUniform(win) {
+  try {
+    if (win.isDestroyed() || !win.isVisible() || win.isMinimized()) return null;
+    const img = await win.webContents.capturePage();
+    if (!img || img.isEmpty()) return null;
+    const small = img.resize({ width: 64, quality: 'good' });
+    const { width, height } = small.getSize();
+    const px = small.toBitmap();
+    if (!width || !height || px.length < 4) return null;
+    const [b0, g0, r0] = [px[0], px[1], px[2]];
+    let diff = 0;
+    const total = width * height;
+    for (let i = 0; i < px.length; i += 4) {
+      if (Math.abs(px[i] - b0) > 10 || Math.abs(px[i + 1] - g0) > 10 || Math.abs(px[i + 2] - r0) > 10) diff++;
+    }
+    return diff / total < 0.005;
+  } catch (_) { return null; }
+}
+
+// Limpa o cache que pode estar corrompido (HTTP, scripts compilados, shaders,
+// service worker). NÃO mexe em localStorage/IndexedDB: lá ficam as
+// configurações e a liturgia do usuário. Os caches de GPU em disco só podem
+// ser apagados com o app fechado — marca para a próxima abertura.
+let lastCacheWipe = 0;
+async function clearAppCache(why) {
+  const now = Date.now();
+  if (now - lastCacheWipe < 60000) return; // várias janelas pedindo juntas
+  lastCacheWipe = now;
+  logCrash(`limpando cache do app (${why})`);
+  const ses = session.defaultSession;
+  try { await ses.clearCache(); } catch (_) { /* */ }
+  try { await ses.clearCodeCaches({}); } catch (_) { /* */ }
+  try { await ses.clearStorageData({ storages: ['cachestorage', 'serviceworkers', 'shadercache'] }); } catch (_) { /* */ }
+  try { Store.set('wipe_gpu_cache_on_start', true); } catch (_) { /* */ }
+}
+
+// Pedido de limpeza feito na sessão anterior: apaga os caches de GPU/código
+// antes de o Chromium abri-los (precisa rodar antes do app 'ready').
+function wipeGpuCachesIfRequested() {
+  try {
+    if (!Store.get('wipe_gpu_cache_on_start', false)) return;
+    const ud = app.getPath('userData');
+    for (const d of ['GPUCache', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'GrShaderCache', 'ShaderCache', 'Code Cache']) {
+      try { fs.rmSync(path.join(ud, d), { recursive: true, force: true }); } catch (_) { /* em uso: segue */ }
+    }
+    Store.set('wipe_gpu_cache_on_start', false);
+    logCrash('caches de GPU/código apagados na abertura (pedido da sessão anterior)');
+  } catch (_) { /* */ }
+}
+
+function watchBlankPage(win, url, label, opts = {}) {
+  const strict = !!opts.strict;
   const attempts = [];
   let timer = null;
+  let liveTimer = null;
+  let lastReloadAt = 0;
+  let reloadsSinceHealthy = 0;
   const canRetry = () => {
     const now = Date.now();
     while (attempts.length && now - attempts[0] > 5 * 60 * 1000) attempts.shift();
@@ -301,21 +399,82 @@ function watchBlankPage(win, url, label) {
     attempts.push(now);
     return true;
   };
-  const reload = (why, delay) => {
+  const reload = async (why, delay) => {
     clearTimeout(timer);
     if (win.isDestroyed()) return;
     if (!canRetry()) { logCrash(`janela ${label}: ${why} — desisti de recarregar (muitas tentativas)`); return; }
+    // Recarregar uma vez não resolveu (ou é a 2ª vez em pouco tempo): o
+    // problema provavelmente está no cache — limpa antes de recarregar.
+    const recent = Date.now() - lastReloadAt < 3 * 60 * 1000;
+    if (reloadsSinceHealthy >= 1 || recent) {
+      await clearAppCache(`janela ${label}: ${why}`);
+    }
+    reloadsSinceHealthy++;
+    lastReloadAt = Date.now();
     logCrash(`janela ${label}: ${why} — recarregando`);
     timer = setTimeout(() => { if (!win.isDestroyed()) win.loadURL(url); }, delay);
   };
-  const isMounted = () => win.webContents
-    .executeJavaScript("!!window.__ljaMounted || (document.querySelector('#app')?.childElementCount || 0) > 0", true)
-    .catch(() => true); // janela recarregando/fechando: não decide nada agora
+  const withTimeout = (p, ms, fallback) => Promise.race([p, new Promise((r) => setTimeout(() => r(fallback), ms))]);
+  const probe = () => withTimeout(
+    win.webContents.executeJavaScript(BLANK_PROBE.replace('__STRICT__', String(strict)), true).catch(() => 'ok'),
+    5000, 'ok', // travada/recarregando: quem cuida é 'unresponsive'/'render-process-gone'
+  );
+  const isMounted = async () => (await probe()) !== 'unmounted';
+
+  // ── Vigia contínuo (depois que o app montou) ──
+  let busy = false;
+  let badStreak = 0;
+  let paintStreak = 0;
+  const liveCheck = async () => {
+    if (busy || win.isDestroyed()) return;
+    if (!win.isVisible() || win.isMinimized()) { badStreak = 0; paintStreak = 0; return; }
+    busy = true;
+    try {
+      const state = await probe();
+      if (state !== 'ok') {
+        badStreak++;
+        if (badStreak === 2) {
+          // 1º degrau: pode ser só o compositor sem redesenhar
+          logCrash(`janela ${label}: tela sumiu (${state === 'unmounted' ? 'app desmontou' : 'nada visível'}) — redesenhando`);
+          nudgeRepaint(win);
+        } else if (badStreak >= 3) {
+          badStreak = 0;
+          reload(`tela continua vazia (${state})`, 300);
+        }
+        return;
+      }
+      badStreak = 0;
+      if (opts.capture) {
+        const uniform = await isWindowImageUniform(win);
+        if (uniform) {
+          paintStreak++;
+          if (paintStreak === 2 || paintStreak % 6 === 0) {
+            logCrash(`janela ${label}: imagem da janela vazia com o app montado — redesenhando`);
+            nudgeRepaint(win);
+          }
+        } else if (uniform === false) {
+          paintStreak = 0;
+          reloadsSinceHealthy = 0; // voltou ao normal: zera os degraus
+        }
+      } else {
+        reloadsSinceHealthy = 0;
+      }
+    } finally { busy = false; }
+  };
+  const startLive = () => {
+    clearInterval(liveTimer);
+    badStreak = 0; paintStreak = 0;
+    liveTimer = setInterval(liveCheck, Number(process.env.LJA_BLANK_CHECK_MS) || 20000);
+    liveTimer.unref?.();
+  };
+  win.on('closed', () => { clearInterval(liveTimer); clearTimeout(timer); });
+
   win.webContents.on('did-finish-load', () => {
     clearTimeout(timer);
+    clearInterval(liveTimer);
     const check = async (left) => {
       if (win.isDestroyed()) return;
-      if (await isMounted()) return;
+      if (await isMounted()) { startLive(); return; }
       if (left > 0) { timer = setTimeout(() => check(left - 1), 8000); return; }
       reload('app não montou (tela vazia)', 300);
     };
@@ -324,6 +483,7 @@ function watchBlankPage(win, url, label) {
   });
   win.webContents.on('did-fail-load', (_e, code, desc, _url, isMainFrame) => {
     if (!isMainFrame || code === -3 /* ERR_ABORTED: navegação trocada por outra */) return;
+    clearInterval(liveTimer);
     reload(`falha ao carregar (${desc || code})`, 1500);
   });
 }
@@ -469,7 +629,7 @@ function createMainWindow() {
   });
 
   mainWindow.loadURL(getAppUrl());
-  watchBlankPage(mainWindow, getAppUrl(), 'principal');
+  watchBlankPage(mainWindow, getAppUrl(), 'principal', { strict: true, capture: true });
   // Título fixo: em dev o Electron trocava pelo nome do binário na barra de tarefas.
   mainWindow.setTitle('Louvor JA');
   mainWindow.webContents.on('page-title-updated', (e) => e.preventDefault());
@@ -565,7 +725,7 @@ function createUtilityWindow(moduleId) {
 
   win.loadURL(getAppUrl(`#/popup?module=${encodeURIComponent(moduleId)}&window=1`));
   reloadOnCrash(win, getAppUrl(`#/popup?module=${encodeURIComponent(moduleId)}&window=1`), `utilitário ${moduleId}`);
-  watchBlankPage(win, getAppUrl(`#/popup?module=${encodeURIComponent(moduleId)}&window=1`), `utilitário ${moduleId}`);
+  watchBlankPage(win, getAppUrl(`#/popup?module=${encodeURIComponent(moduleId)}&window=1`), `utilitário ${moduleId}`, { strict: true });
   win.once('ready-to-show', () => win.show());
   win.on('closed', () => utilityWindows.delete(moduleId));
   utilityWindows.set(moduleId, win);
