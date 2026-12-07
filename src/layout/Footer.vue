@@ -10,7 +10,7 @@
     <l-player v-else-if="webLinkActive" location="footer" source="web_link" />
     <l-player v-else-if="slideEditorActive" location="footer" source="slide_editor" />
     <v-row v-else class="ma-0 pa-0 align-center">
-      <span class="text-caption pa-1">Versão {{ version }}</span>
+      <span class="text-caption pa-1">{{ $t('components.about.version') }} {{ version }}</span>
       <!-- Igreja e distrito informados nas boas-vindas (WelcomeDialog.vue) -->
       <div v-if="churchLabel" class="d-flex align-center ms-2" style="gap: 3px; min-width: 0">
         <v-icon size="12">mdi-church-outline</v-icon>

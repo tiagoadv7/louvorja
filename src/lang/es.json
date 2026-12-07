@@ -404,6 +404,36 @@
         },
         "window": {
             "open_in_window": "Abrir en ventana"
+        },
+        "about": {
+            "tooltip": "Acerca de {name}",
+            "title": "Acerca de",
+            "version": "Versión",
+            "not_for_sale": "¡Este programa no puede venderse!",
+            "contact": "Contacto / Sitios / Redes Sociales:",
+            "online": "{name} en línea",
+            "check_updates": "Buscar actualizaciones",
+            "feedback": "Enviar comentarios",
+            "collaborators": "Colaboradores:",
+            "browser": "Navegador",
+            "legacy": "{name} es la modernización del LouvorJA original (Delphi).",
+            "legacy_version": "Versión anterior: v{version}",
+            "categories": {
+                "Desenvolvedor": "Desarrollador",
+                "Desenvolvedor da Coletânea": "Desarrollador de la Colección",
+                "Patrocinadores": "Patrocinadores",
+                "Apoiadores": "Colaboradores de apoyo",
+                "Desenvolvedores": "Desarrolladores",
+                "Assets / UI": "Recursos / UI",
+                "Outros Colaboradores": "Otros Colaboradores"
+            },
+            "descriptions": {
+                "Desenvolvedor do Louvor JA": "Desarrollador de {name}",
+                "Desenvolvedor da Coletânea": "Desarrollador de la Colección",
+                "Tecnologia, inovação e desenvolvimento de software": "Tecnología, innovación y desarrollo de software",
+                "Áudio Escola Sabatina": "Audio Escuela Sabática",
+                "Remasterização e UI": "Remasterización y UI"
+            }
         }
     },
     "alert": {

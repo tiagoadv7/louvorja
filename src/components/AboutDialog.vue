@@ -3,7 +3,7 @@
     <template v-slot:activator="{ props }">
       <v-btn v-bind="props" icon="mdi-information-outline" @click="open" />
     </template>
-    Sobre o {{ productName }}
+    {{ $t('components.about.tooltip', { name: productName }) }}
   </v-tooltip>
 
   <!-- Mesma "janela de módulo" (Window.vue) usada pela aba Coletâneas —
@@ -15,7 +15,7 @@
        violin-app. -->
   <Window
     v-model="dialog"
-    title="Sobre"
+    :title="$t('components.about.title')"
     icon="mdi-information-outline"
     closable
     width="1000"
@@ -27,8 +27,8 @@
       <div class="about-product">{{ productName }}</div>
     </div>
     <div class="about-meta">
-      <div>Versão: <b>{{ currentVersion || '...' }}</b><span v-if="is_desktop"> ({{ buildInfo }}<span v-if="platformLabel"> · {{ platformLabel }}</span>)</span></div>
-      <div class="about-meta-note">Este programa não pode ser vendido!</div>
+      <div>{{ $t('components.about.version') }}: <b>{{ currentVersion || '...' }}</b><span v-if="is_desktop"> ({{ buildInfo }}<span v-if="platformLabel"> · {{ platformLabel }}</span>)</span></div>
+      <div class="about-meta-note">{{ $t('components.about.not_for_sale') }}</div>
     </div>
 
     <v-divider class="my-4" />
@@ -36,7 +36,7 @@
     <div class="about-columns">
       <!-- Coluna esquerda: links + destaques (Desenvolvedor/Patrocinadores) -->
       <div class="about-col-left">
-        <div class="about-section-title">Contato / Sites / Redes Sociais:</div>
+        <div class="about-section-title">{{ $t('components.about.contact') }}</div>
         <a class="about-mini-link about-mini-link--lg" @click="openExternal('mailto:contato@louvorja.com.br')">
           <v-icon size="15" color="primary">mdi-email-outline</v-icon> contato@louvorja.com.br
         </a>
@@ -56,19 +56,19 @@
           <v-icon size="15" color="primary" class="mdi-rotate-315">mdi-send</v-icon> Telegram
         </a>
 
-        <div class="about-section-title mt-4">LouvorJA On-line</div>
+        <div class="about-section-title mt-4">{{ $t('components.about.online', { name: productName }) }}</div>
         <a class="about-mini-link about-mini-link--lg" @click="openExternal('https://app.louvorja.com.br')">
           <v-icon size="15" color="primary">mdi-web</v-icon> app.louvorja.com.br
         </a>
         <a class="about-mini-link about-mini-link--lg" @click="checkForUpdates">
-          <v-icon size="15" color="primary">mdi-cloud-refresh-outline</v-icon> Verificar atualizações
+          <v-icon size="15" color="primary">mdi-cloud-refresh-outline</v-icon> {{ $t('components.about.check_updates') }}
         </a>
         <a class="about-mini-link about-mini-link--lg" @click="openExternal('https://github.com/tiagoadv7/louvorja/issues')">
-          <v-icon size="15" color="primary">mdi-bug-outline</v-icon> Enviar Feedback
+          <v-icon size="15" color="primary">mdi-bug-outline</v-icon> {{ $t('components.about.feedback') }}
         </a>
 
         <template v-if="appDev">
-          <div class="about-section-title about-block-sep">Desenvolvedor:</div>
+          <div class="about-section-title about-block-sep">{{ tr('categories', 'Desenvolvedor') }}:</div>
           <div class="about-collab">
             <div class="about-collab-name">
               {{ appDev.name }}<span v-if="appDev.description" class="about-collab-role"> - {{ roleText(appDev.description) }}</span>
@@ -85,7 +85,7 @@
         </template>
 
         <template v-if="mainDev">
-          <div class="about-section-title about-block-sep">Desenvolvedor da Coletânea:</div>
+          <div class="about-section-title about-block-sep">{{ tr('categories', 'Desenvolvedor da Coletânea') }}:</div>
           <div class="about-collab">
             <div class="about-collab-name">{{ mainDev.name }}</div>
             <a
@@ -100,10 +100,10 @@
         </template>
 
         <template v-if="sponsors.length > 0">
-          <div class="about-section-title about-block-sep">Patrocinadores:</div>
+          <div class="about-section-title about-block-sep">{{ tr('categories', 'Patrocinadores') }}:</div>
           <div v-for="s in sponsors" :key="s.name" class="about-collab">
             <div class="about-collab-name">
-              {{ s.name }}<span v-if="s.description" class="about-collab-role"> - {{ s.description }}</span>
+              {{ s.name }}<span v-if="s.description" class="about-collab-role"> - {{ roleText(s.description) }}</span>
             </div>
             <a
               v-for="(l, i) in contributorLinks(s)"
@@ -122,13 +122,13 @@
       <!-- Coluna direita: um único "Colaboradores" com todas as demais
            categorias, mesmo formato de lista simples do Sobre original. -->
       <div class="about-col-right">
-        <h2 class="about-section-title about-section-title--h2">Colaboradores:</h2>
+        <h2 class="about-section-title about-section-title--h2">{{ $t('components.about.collaborators') }}</h2>
         <template v-for="(cat, idx) in otherCategories" :key="cat.name">
           <h3
             v-if="cat.contributors.length > 0"
             class="about-category-title"
             :class="{ 'about-block-sep': idx > 0 }"
-          >{{ cat.name }}:</h3>
+          >{{ tr('categories', cat.name) }}:</h3>
           <div v-for="person in cat.contributors" :key="person.name" class="about-collab">
             <div class="about-collab-name">
               {{ person.name }}<span v-if="roleText(person.description)" class="about-collab-role"> - {{ roleText(person.description) }}</span>
@@ -147,9 +147,9 @@
     </div>
 
     <div v-if="legacyVersion" class="about-legacy">
-      Louvor JA é a modernização do LouvorJA original (Delphi).
+      {{ $t('components.about.legacy', { name: productName }) }}
       <span class="about-link--inline" @click="openExternal('https://github.com/louvorja/desktop/releases')">
-        Versão legada: v{{ legacyVersion }}
+        {{ $t('components.about.legacy_version', { version: legacyVersion }) }}
       </span>
     </div>
   </Window>
@@ -197,7 +197,7 @@ export default {
     },
     platformLabel() {
       const map = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' };
-      return map[this.osPlatform] || (this.is_desktop ? 'Desktop' : 'Navegador');
+      return map[this.osPlatform] || (this.is_desktop ? 'Desktop' : this.$t('components.about.browser'));
     },
     // Desenvolvedor do Louvor JA (destaque, acima do da Coletânea)
     appDev() {
@@ -253,7 +253,14 @@ export default {
     // — ver src/config/Contributors.js.
     roleText(description) {
       if (!description) return '';
-      return Array.isArray(description) ? description.join(', ') : description;
+      return Array.isArray(description) ? description.join(', ') : this.tr('descriptions', description);
+    },
+    // Tradução de nomes de categoria/descrições do Contributors.js (chave =
+    // texto original em português). Sem tradução: mostra o original.
+    tr(group, key) {
+      const map = this.$tm(`components.about.${group}`) || {};
+      const v = map[key];
+      return v ? this.$rt(v, { name: this.productName }) : key;
     },
     // Reaproveita o mesmo evento de janela que o Menu lateral já dispara
     // (ver App.vue, listener 'check-updates') — evita duplicar a lógica de

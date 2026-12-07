@@ -401,6 +401,32 @@
         },
         "window": {
             "open_in_window": "Abrir em janela"
+        },
+        "about": {
+            "tooltip": "Sobre o {name}",
+            "title": "Sobre",
+            "version": "Versão",
+            "not_for_sale": "Este programa não pode ser vendido!",
+            "contact": "Contato / Sites / Redes Sociais:",
+            "online": "{name} On-line",
+            "check_updates": "Verificar atualizações",
+            "feedback": "Enviar Feedback",
+            "collaborators": "Colaboradores:",
+            "browser": "Navegador",
+            "legacy": "{name} é a modernização do LouvorJA original (Delphi).",
+            "legacy_version": "Versão legada: v{version}",
+            "categories": {
+                "Desenvolvedor": "Desenvolvedor",
+                "Desenvolvedor da Coletânea": "Desenvolvedor da Coletânea",
+                "Patrocinadores": "Patrocinadores",
+                "Apoiadores": "Apoiadores",
+                "Desenvolvedores": "Desenvolvedores",
+                "Assets / UI": "Assets / UI",
+                "Outros Colaboradores": "Outros Colaboradores"
+            },
+            "descriptions": {
+                "Desenvolvedor do Louvor JA": "Desenvolvedor do {name}"
+            }
         }
     },
     "alert": {
