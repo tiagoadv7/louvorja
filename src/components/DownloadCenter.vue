@@ -1088,9 +1088,17 @@ export default {
             continue;
           }
           try {
-            const resp = await fetch(`${origin}/db/album_${album.id_album}`, { headers });
-            if (!resp.ok) continue;
-            const body = await resp.json();
+            // Álbum já presente no banco local (ex.: os em espanhol, que só
+            // existem localmente e dariam 404 no servidor): usa os dados daqui.
+            let body = null;
+            try { body = await this.$electron.dbLocalGet?.(`album_${album.id_album}`); } catch (_) { /* */ }
+            if (!(body?.data || body)?.musics) {
+              // Ids 9000+ são os álbuns em espanhol locais: não existem no servidor
+              if (Number(album.id_album) >= 9000) continue;
+              const resp = await fetch(`${origin}/db/album_${album.id_album}`, { headers });
+              if (!resp.ok) continue;
+              body = await resp.json();
+            }
             const musics = (body.data || body).musics || [];
             const secs = musics.reduce((sum, m) => sum + this.hmsSeconds(m.duration), 0);
             est[album.id_album] = secs * 35000;
@@ -1264,7 +1272,10 @@ export default {
     downloadAlbumAny(album) {
       if (!this.$electron.isElectron()) return this.downloadAlbumBrowser(album);
       // Se álbum já baixado, pergunta se deseja substituir
-      if (this.isAlbumFullyDownloaded(album)) {
+      // Álbuns em espanhol (9000+) já vêm com o JSON local: "baixado" para eles
+      // é ter os áudios no disco (verificação de pasta), não o JSON.
+      const done = Number(album.id_album) >= 9000 ? this.isAlbumComplete(album) : this.isAlbumFullyDownloaded(album);
+      if (done) {
         this.replaceAlbumTarget = album;
         this.replaceDialog = true;
         return;

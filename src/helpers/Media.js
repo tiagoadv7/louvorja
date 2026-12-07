@@ -181,6 +181,11 @@ const Media = {
       }
       return;
     }
+    // Música sem o áudio pedido mas com o outro (ex.: coletânea em espanhol que
+    // só tem o playback por enquanto): abre no modo que existe. Sem isso o
+    // <audio> ficava sem fonte e o som da música anterior seguia tocando.
+    if (mode === "audio" && !data.url_music && data.url_instrumental_music) mode = "instrumental";
+    else if (mode === "instrumental" && !data.url_instrumental_music && data.url_music) mode = "audio";
     await this.resolveDataImages(data);
     if (stale()) return;
 

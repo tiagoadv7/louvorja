@@ -594,26 +594,38 @@ function setupIpc(mainWindow) {
   // (album_9000) não entra: tem módulo próprio.
   const buildEsCategoriesFromAlbums = (dbDir) => {
     try {
-      const albums = [];
+      // Mesmas categorias do catálogo em português: CDs anuais e a série
+      // Adoradores (álbum com categories: ["collection.worshipers"]).
+      const cats = {
+        aym: { id_category: 90, name: 'CDs Oficiales/Año', slug: 'aym', order: 10, albums: [] },
+        worshipers: { id_category: 91, name: 'Adoradores', slug: 'worshipers', order: 12, albums: [] },
+      };
       for (const f of fs.readdirSync(dbDir)) {
         const m = /^album_(9\d{3,4})\.json$/.exec(f);
         if (!m || m[1] === '9000') continue;
         let a;
         try { a = JSON.parse(fs.readFileSync(path.join(dbDir, f), 'utf8')); } catch (_) { continue; }
         if (!a || !Array.isArray(a.musics) || !a.musics.length) continue;
-        const year = /(\d{4})\s*-/.exec(a.folder_name || '')?.[1] || '';
-        albums.push({
+        const slug = (a.categories || []).map((c) => String(c).replace(/^collection\./, '')).find((s) => cats[s]) || 'aym';
+        // "es/2024 y 2025 - Maranata" → subtítulo "2024 y 2025", ordena pelo último ano
+        const years = /(\d{4}(?:\s*y\s*\d{4})?)\s*-/.exec(a.folder_name || '')?.[1] || '';
+        const year = years.slice(-4);
+        const serie = Number(/(\d+)\s*$/.exec(a.name || '')?.[1] || 1);
+        cats[slug].albums.push({
           id_album: a.id_album || Number(m[1]),
           name: a.name || '',
           color: a.color || '#385F73',
           url_image: a.url_image || '',
-          subtitle: year,
-          // Mais novos primeiro (mesma ordem do catálogo empacotado)
-          order: year ? 10000 - Number(year) : 10000 + Number(m[1]),
+          subtitle: slug === 'aym' ? years : '',
+          // CDs anuais: mais novos primeiro (mesma ordem do catálogo empacotado).
+          // Adoradores: pela numeração do álbum (Adoradores, 2, 3…).
+          order: slug === 'aym'
+            ? (year ? 10000 - Number(year) : 10000 + Number(m[1]))
+            : serie,
         });
       }
-      if (!albums.length) return null;
-      return [{ id_category: 90, name: 'CDs Oficiales/Año', slug: 'aym', order: 10, albums }];
+      const out = Object.values(cats).filter((c) => c.albums.length);
+      return out.length ? out : null;
     } catch (e) {
       console.warn('[IPC] es_categories (reconstrução):', e.message);
       return null;
@@ -1245,6 +1257,30 @@ function setupIpc(mainWindow) {
     return m ? decodeURIComponent(m[1]) : null;
   };
 
+  // Áudio das releases do GitHub (tiagoadv7/louvorja-audios, tag "es-2004" ou
+  // "es-2022-2023") → subpasta local do álbum em espanhol ("es/2004 - …",
+  // "es/2022 y 2023 - …"). Restringe a busca do arquivo a ela: nomes genéricos
+  // ("Maranata.mp3") existem também nos álbuns em português.
+  const _ghFolderCache = new Map();
+  const githubReleaseFolder = (url) => {
+    const m = /louvorja-audios\/releases\/download\/es-(\d{4}(?:-\d{4})*)\//i.exec(String(url || ''));
+    if (!m) return null;
+    if (_ghFolderCache.has(m[1])) return _ghFolderCache.get(m[1]);
+    const prefix = m[1].split('-').join(' y ') + ' -';
+    let found = null;
+    for (const base of [getAutoMediaDir(null, true), getAutoMediaDir()]) {
+      try {
+        const dir = fs.readdirSync(path.join(base, 'es')).find((d) => d.startsWith(prefix));
+        if (dir) { found = `es/${dir}`; break; }
+      } catch (_) { /* pasta inexistente */ }
+    }
+    // Sem a pasta ainda: devolve um nome que não existe, para a busca não cair
+    // na varredura ampla (que acharia o arquivo de mesmo nome de outro álbum)
+    const result = found || `es/${prefix}`;
+    if (found) _ghFolderCache.set(m[1], result);
+    return result;
+  };
+
   // Após downloads, re-escaneia e atualiza URLs file:// nos JSONs do db/.
   // Capas e imagens → flat em config/capas/ e config/imagens/
   // Músicas → busca recursiva em config/musicas/ (subpastas com nomes do SQLite Delphi,
@@ -1531,6 +1567,85 @@ function setupIpc(mainWindow) {
       return downloadBinary(url, destPath, headers, overwrite);
     };
 
+    // Álbuns em espanhol (ids 9000+): só existem no banco local — o servidor
+    // não os conhece. Os áudios cantados estão nas releases do GitHub
+    // (tiagoadv7/louvorja-audios, tag es-ANO) e os playbacks vêm do servidor
+    // em português. Baixa cada arquivo para a pasta que a URL dele indica,
+    // sem reescrever os JSON (a URL do GitHub continua valendo como reserva).
+    const localAlbumPath = path.join(dbDir, `album_${albumId}.json`);
+    if (Number(albumId) >= 9000 && fs.existsSync(localAlbumPath)) {
+      try {
+        const albumData = JSON.parse(fs.readFileSync(localAlbumPath, 'utf8'));
+        folderName = albumData.folder_name || albumData.name || `album_${albumId}`;
+        const albumAudioDir = getAutoMediaDir(folderName, true);
+        const musics = albumData.musics || [];
+        const grandTotal = 1 + musics.length;
+        let done = 1;
+        send(done, grandTotal, `Baixando ${musics.length} músicas...`);
+        if (albumData.url_image && !fileUrlExists(albumData.url_image)) {
+          const r = await dl(albumData.url_image, getAutoCapasDir(true));
+          if (r === true) stats.images++;
+          else if (r === 'skipped') stats.skipped++;
+        }
+
+        // Pasta de destino de um áudio: release do GitHub → pasta do álbum em
+        // espanhol; servidor/app-local → a subpasta que a própria URL indica
+        // (é onde media:resolve-file e a verificação de álbum procuram).
+        const audioTarget = (raw) => {
+          const clean = String(raw).split('?')[0].split('#')[0];
+          if (/^https?:\/\//i.test(clean) && !/louvorja\.com\.br/i.test(clean)) {
+            return { dir: albumAudioDir, url: clean, hdrs: {} };
+          }
+          let sub = extractFolderFromMusicUrl(clean);
+          if (!sub && clean.startsWith('app-local://musicas/')) {
+            const rest = clean.slice('app-local://musicas/'.length).split('/');
+            if (rest.length > 1) sub = rest.slice(0, -1).map((s) => decodeURIComponent(s)).join('/');
+          }
+          const dir = sub ? path.join(getAutoMediaDir(null, true), ...sub.split('/')) : albumAudioDir;
+          return { dir, url: resolveFileUrl(clean, filesBaseUrl), hdrs: headers };
+        };
+
+        for (let i = 0; i < musics.length; i++) {
+          const m = musics[i];
+          send(done, grandTotal, `[${i + 1}/${musics.length}] ${m.name || `Música ${m.id_music}`}`);
+          let md = null;
+          try { md = JSON.parse(fs.readFileSync(path.join(dbDir, `music_${m.id_music}.json`), 'utf8')); } catch (_) { /* */ }
+          if (!md) { stats.errors++; done++; continue; }
+          // Imagens (fundo da música e dos slides) que faltam: tenta o servidor.
+          // As geradas para o espanhol (es_*.jpg) não estão lá — ficam como
+          // estão (o slide usa o fundo padrão).
+          const slideList = Array.isArray(md.slides) ? md.slides
+            : (md.lyric && typeof md.lyric === 'object' ? Object.values(md.lyric) : []);
+          for (const raw of new Set([md.url_image, ...slideList.map((s) => s?.url_image)].filter(Boolean))) {
+            if (fileUrlExists(raw) || /\/es_[0-9a-f]+\.\w+$/i.test(String(raw).split('?')[0])) continue;
+            const r = await dl(raw, getAutoImagesDir(true));
+            if (r === true) stats.images++;
+            else if (r === 'skipped') stats.skipped++;
+          }
+          for (const key of ['url_music', 'url_instrumental_music']) {
+            const raw = md[key];
+            if (!raw) continue;
+            // Já tem o arquivo (em qualquer pasta que o player encontre)
+            if (!overwrite && (fileUrlExists(raw) || resolveLocalAudioFile(raw))) { stats.skipped++; continue; }
+            const t = audioTarget(raw);
+            const name = safeBasename(raw);
+            if (!t.url || !name) { stats.errors++; continue; }
+            const r = await downloadBinary(t.url, path.join(t.dir, name), t.hdrs, overwrite);
+            if (r === true) stats.audio++;
+            else if (r === 'skipped') stats.skipped++;
+            else stats.errors++;
+          }
+          done++;
+        }
+        const resumo = `${stats.audio} áudios, ${stats.skipped} já existentes, ${stats.errors} indisponíveis`;
+        send(grandTotal, grandTotal, `Concluído! (${resumo})`, 'done');
+        return { success: true, stats, albumName: folderName };
+      } catch (e) {
+        console.error('[IPC] album:download-full (local) error:', e.message);
+        return { success: false, error: e.message };
+      }
+    }
+
     try {
       // 1. Album JSON
       const albumResp = await net.fetch(`${dbBaseUrl}/album_${albumId}?${date}`, { headers });
@@ -1714,7 +1829,7 @@ function setupIpc(mainWindow) {
   // atrás do carregamento de rede, ficava bem perceptível.
   const resolveFileCache = new Map();
 
-  ipcMain.handle('media:resolve-file', (_, filename) => {
+  const resolveLocalAudioFile = (filename) => {
     if (!filename) return null;
     if (resolveFileCache.has(filename)) return resolveFileCache.get(filename);
 
@@ -1732,7 +1847,7 @@ function setupIpc(mainWindow) {
     if (!name) return null;
     // Pasta do álbum, se dá pra extrair da URL (ex: API .../musics/pt/2017 - Eu Creio/...)
     // — usada pra priorizar a busca na subpasta certa antes de cair pra busca ampla.
-    const folder = extractFolderFromMusicUrl(filename);
+    const folder = extractFolderFromMusicUrl(filename) || githubReleaseFolder(filename);
 
     const search = (dir, depth) => {
       if (!dir || !fs.existsSync(dir)) return null;
@@ -1823,7 +1938,8 @@ function setupIpc(mainWindow) {
     }
 
     return null;
-  });
+  };
+  ipcMain.handle('media:resolve-file', (_, filename) => resolveLocalAudioFile(filename));
 
   // Baixa um único arquivo de música (áudio/instrumental) sob demanda — usado pelo
   // prompt "Baixar Música" no modo online, sem precisar escanear o álbum inteiro.
@@ -3495,6 +3611,10 @@ document.getElementById('f').onsubmit=async(e)=>{
 
       const check = (rawUrl, dirW, dirR, type) => {
         if (!rawUrl) return;
+        // Fundos gerados para os álbuns em espanhol (es_*.jpg) não estão em
+        // nenhum servidor: não dá para baixá-los, então não contam como
+        // "faltando" (o slide usa o fundo padrão sem eles).
+        if (type === 'image' && Number(id) >= 9000 && /\/es_[0-9a-f]+\.\w+$/i.test(String(rawUrl).split('?')[0]) && !fileUrlExists(rawUrl)) return;
         totalFiles++;
         if (fileUrlExists(rawUrl)) { foundFiles++; return; }
         const name = safeBasename(rawUrl);
