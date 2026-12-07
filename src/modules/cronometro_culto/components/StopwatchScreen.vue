@@ -37,8 +37,22 @@
          próprio tempo pisca na cor de alerta nessa mesma janela (ver
          zeroBlinkActive), em vez de não dar nenhum aviso visual. -->
     <transition name="sw-fade" mode="out-in">
+      <!-- Visual com efeitos (Neon, Radar, Líquido...) — ver NeonDial.vue;
+           "Clássico" (padrão) continua mostrando só o tempo, como antes. -->
+      <NeonDial
+        v-if="!showEndMessage && dialStyle !== 'classic'"
+        key="dial"
+        :fx="dialStyle"
+        :text="displayTime"
+        :running="!!isRunning"
+        :get-ms="dialMs"
+        :alert="isOvertime"
+        :blink="zeroBlinkActive"
+        :alert-color="alertColor"
+        :font-size="fontSize"
+      />
       <span
-        v-if="!showEndMessage"
+        v-else-if="!showEndMessage"
         key="time"
         class="text-right"
         :class="{ 'sw-blink': zeroBlinkActive }"
@@ -124,10 +138,11 @@
 <script>
 import manifest from "../manifest.json";
 import AnimatedBackground from "@/components/AnimatedBackground.vue";
+import NeonDial, { DIAL_STYLES } from "./NeonDial.vue";
 
 export default {
   name: "StopwatchPage",
-  components: { AnimatedBackground },
+  components: { AnimatedBackground, NeonDial },
   emits: ["start-run", "pause-run", "reset-run", "save-time"],
   data: () => ({
     s_width: 0,
@@ -234,6 +249,10 @@ export default {
     },
     imageFit() {
       return this.userdata.image_fit || "cover";
+    },
+    dialStyle() {
+      const v = this.userdata.dial_style;
+      return DIAL_STYLES.some((d) => d.id === v) ? v : "classic";
     },
     timeFormat() {
       return this.userdata.time_format || "hh.mm.ss.ms";
@@ -475,6 +494,24 @@ export default {
       };
 
       return this.timeFormat.replace(/hh|mm|ss|ms/g, (match) => tokens[match]);
+    },
+    // Tempo atual lido a cada quadro pelo NeonDial (arco/ponteiros lisos).
+    // Normal: decorrido (ciclo de 1 minuto). Regressivo: restante, com o
+    // progresso em relação à duração total (o arco vai esvaziando).
+    dialMs() {
+      if (this.mode === "countdown") {
+        if (!this.targetEndAt) {
+          const total = this.totalDurationMs || 0;
+          return { ms: total, progress: total > 0 ? 1 : 0 };
+        }
+        const ref = this.isRunning ? Date.now() : this.countdownNow;
+        const remaining = this.targetEndAt - ref;
+        const total = this.totalDurationMs || 0;
+        return { ms: Math.max(0, remaining), progress: total > 0 ? Math.max(0, remaining) / total : 0 };
+      }
+      if (!this.startTime) return { ms: 0, progress: null };
+      const ref = this.isRunning ? Date.now() : (this.now || this.pausedTime || this.startTime);
+      return { ms: Math.max(0, ref - this.startTime), progress: null };
     },
     fontSizePc(pc) {
       const v = Math.min(this.s_width, this.s_height);

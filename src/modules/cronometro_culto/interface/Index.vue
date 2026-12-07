@@ -268,6 +268,19 @@
         </l-toolbar-item>
 
         <l-toolbar-item>
+          <!-- Visual do cronômetro: clássico (só o tempo) ou mostrador com efeito -->
+          <l-select
+            :label="t('dial_style')"
+            v-model="swUserdata.dial_style"
+            :items="swDialStyles"
+            item-value="id"
+            item-title="name"
+            icon="mdi-palette-swatch-outline"
+            style="min-width: 210px; max-width: 230px"
+          />
+        </l-toolbar-item>
+
+        <l-toolbar-item>
           <l-select
             :label="t('customization.time_format')"
             v-model="swUserdata.time_format"
@@ -442,6 +455,7 @@ import manifest from "../manifest.json";
 import LWindow from "@/components/Window.vue";
 import Screen from "../components/Screen.vue";
 import StopwatchScreen from "../components/StopwatchScreen.vue";
+import { DIAL_STYLES } from "../components/NeonDial.vue";
 import LReturnScreenBtn from "@/components/buttons/ReturnScreen.vue";
 import LLayerScreenBtn from "@/components/buttons/LayerScreen.vue";
 import LSelect from "@/components/inputs/Select.vue";
@@ -521,6 +535,7 @@ export default {
     swTotalDurationMs: 0,
     swRemainingAtPauseMs: null,
     swCountdownTicker: null,
+    swDialStyles: DIAL_STYLES,
     swTimeFormatOptions: [
       { title: "hh:mm:ss.ms", value: "hh:mm:ss.ms" },
       { title: "hh:mm:ss", value: "hh:mm:ss" },
@@ -1014,6 +1029,7 @@ export default {
 
     // Defaults — aba Avulso
     if (!this.swUserdata.mode) this.swUserdata.mode = 'normal';
+    if (!this.swUserdata.dial_style) this.swUserdata.dial_style = 'classic';
     if (this.swUserdata.duration_minutes == null) this.swUserdata.duration_minutes = 5;
     if (this.swUserdata.duration_seconds == null) this.swUserdata.duration_seconds = 0;
     if (this.swUserdata.auto_stop_at_zero == null) this.swUserdata.auto_stop_at_zero = true;
