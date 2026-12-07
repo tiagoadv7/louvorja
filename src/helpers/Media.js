@@ -7,6 +7,7 @@ import $alert from "@/helpers/Alert";
 import $modules from "@/helpers/Modules";
 import $database from "@/helpers/Database";
 import $electron from "@/helpers/Electron";
+import $popup from "@/helpers/Popup";
 import $audioBus from "@/helpers/AudioBus";
 
 // Boa parte do catálogo legado (hinários antigos, em especial) ainda tem o
@@ -232,6 +233,7 @@ const Media = {
       this.minimize();
     } else {
       this.maximize();
+      this.autoProject();
     }
 
     if (mode == "audio" || mode == "instrumental") {
@@ -1102,6 +1104,24 @@ const Media = {
       ["modules.media.minimized", false],
       ["popup_module", "media"],
     ]);
+  },
+
+  // Abrir uma música (coletâneas, hinário, liturgia...) com a projeção
+  // ainda fechada: se a tela escolhida como projeção estiver conectada,
+  // abre a projeção nela já com o slide — sem o operador ter que clicar no
+  // botão de tela a cada vez que abre o app. Sem a tela salva conectada,
+  // continua como antes (não abre nada sozinho, para não cobrir a tela do
+  // operador).
+  async autoProject() {
+    try {
+      if (!$electron.isElectron()) return;
+      if (await $electron.isOutputOpen()) return;
+      if (!(await $electron.isSavedOutputDisplayConnected())) return;
+      if ($appdata.get("popup_module") !== "media") return; // trocou de módulo nesse meio tempo
+      await $popup.open("media");
+    } catch (e) {
+      console.warn("[Media] autoProject:", e?.message || e);
+    }
   },
 
   isMinimized() {

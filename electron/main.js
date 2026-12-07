@@ -1260,6 +1260,23 @@ function registerIpcHandlers() {
   ipcMain.handle('output:is-open', () => {
     return !!(outputWindow && !outputWindow.isDestroyed());
   });
+  // A tela escolhida como projeção (salva em "Tela de Projeção") está
+  // conectada agora e não é a principal? Usado para projetar sozinho ao tocar
+  // uma música sem o operador precisar abrir a projeção antes (ver
+  // Media.js#autoProject). Mesmo reconhecimento do boot (id ou posição/
+  // resolução), nunca o fallback — não pode cair na tela do operador.
+  ipcMain.handle('output:saved-display-connected', () => {
+    try {
+      const saved = findSavedDisplay(
+        screen.getAllDisplays(),
+        Store.get('output_display_id'),
+        Store.get('output_display_bounds')
+      );
+      return !!saved && saved.id !== screen.getPrimaryDisplay().id;
+    } catch (_) {
+      return false;
+    }
+  });
   ipcMain.handle('output:set-module', (_, moduleId) => {
     if (outputWindow && !outputWindow.isDestroyed()) {
       outputWindow.webContents.send('set-module', moduleId);

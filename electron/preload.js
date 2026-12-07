@@ -54,6 +54,7 @@ contextBridge.exposeInMainWorld('electron', {
   openOutput: (moduleId, displayId) => ipcRenderer.invoke('output:open', moduleId, displayId),
   closeOutput: () => ipcRenderer.invoke('output:close'),
   isOutputOpen: () => ipcRenderer.invoke('output:is-open'),
+  isSavedOutputDisplayConnected: () => ipcRenderer.invoke('output:saved-display-connected'),
   setOutputModule: (moduleId) => ipcRenderer.invoke('output:set-module', moduleId),
 
   // ── Armazenamento persistente ────────────────────────────────────────────

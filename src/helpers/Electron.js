@@ -81,6 +81,10 @@ export default {
   openOutput: (moduleId, displayId) => isElectron() ? window.electron.openOutput(moduleId, displayId) : null,
   closeOutput: () => isElectron() ? window.electron.closeOutput() : null,
   isOutputOpen: () => isElectron() ? window.electron.isOutputOpen() : Promise.resolve(false),
+  isSavedOutputDisplayConnected: () =>
+    isElectron() && window.electron.isSavedOutputDisplayConnected
+      ? window.electron.isSavedOutputDisplayConnected()
+      : Promise.resolve(false),
   setOutputModule: (moduleId) => isElectron() && window.electron.setOutputModule(moduleId),
 
   // ── Armazenamento persistente ──────────────────────────────────────────

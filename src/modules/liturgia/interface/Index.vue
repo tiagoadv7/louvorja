@@ -267,8 +267,8 @@
                   {{ doneGroups.counts[item.id] }} {{ doneGroups.counts[item.id] === 1 ? 'concluído' : 'concluídos' }}
                   <v-icon size="16" class="lt-done-chevron">mdi-chevron-down</v-icon>
                 </button>
-                <div class="lt-item-dur" v-if="item.duration">
-                  {{ activeTimer && activeTimer.itemId === item.id ? activeTimerLabel : formatDur(item.duration) }}
+                <div class="lt-item-dur" v-if="item.duration || item.duration_sec">
+                  {{ activeTimer && activeTimer.itemId === item.id ? activeTimerLabel : itemDurLabel(item) }}
                 </div>
                 <v-icon v-if="item.locked" size="13" class="lt-item-lock">mdi-lock</v-icon>
                 <div class="lt-item-actions" @click.stop>
@@ -434,6 +434,7 @@
         <v-icon size="15" class="me-1">mdi-timer-outline</v-icon>
         <span class="lt-timer-name">{{ activeTimer.name }}</span>
         <span class="lt-timer-time" :class="{ 'lt-timer-time--over': activeTimerOver }">{{ activeTimerLabel }}</span>
+        <span v-if="activeTimerBudgetSec" class="lt-timer-progress"><span :style="{ width: activeTimerProgress + '%' }" /></span>
         <v-spacer />
         <button class="lt-btn-icon" title="Parar Cronômetro" @click="stopActiveTimer">
           <v-icon size="16">mdi-stop-circle-outline</v-icon>
@@ -1060,11 +1061,24 @@ function delphiColorToHex(raw) {
 // em vez do valor puro — por isso não dá para usar "subitem" como nome direto
 // para "musica" (resolvemos pelo id na base atual) nem para "arquivo" (usamos
 // o nome do arquivo a partir de "dir", que tem o mesmo caminho sem o prefixo).
+// Duração da base de músicas vem como texto "HH:MM:SS" (ou "MM:SS");
+// vídeos/arquivos vêm em segundos (número). Devolve sempre segundos.
+function durationToSec(v) {
+  if (v == null || v === '') return 0;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+  const str = String(v).trim();
+  if (/^\d+(\.\d+)?$/.test(str)) return Number(str);
+  const parts = str.split(':').map(Number);
+  if (parts.some(n => !Number.isFinite(n))) return 0;
+  return parts.reduce((acc, n) => acc * 60 + n, 0);
+}
+
 function jaSectionToItem(sec, musicsById, stats) {
   if (!sec) return null;
   const type = (sec.tipo || '').trim() || 'anotacao';
   let name = (sec.subitem || sec.item || '').trim();
   let duration = 0;
+  let duration_sec = 0;
   let id_music = null;
   let has_instrumental_music = false;
 
@@ -1083,7 +1097,8 @@ function jaSectionToItem(sec, musicsById, stats) {
       const found = id_music != null ? musicsById?.get(id_music) : null;
       if (found) {
         name = found.name;
-        duration = found.duration ? Math.ceil(Number(found.duration) / 60) : 0;
+        duration_sec = Math.round(durationToSec(found.duration));
+        duration = duration_sec ? Math.ceil(duration_sec / 60) : 0;
         has_instrumental_music = !!found.has_instrumental_music;
       } else if (id_music != null && stats) {
         stats.unresolvedMusic += 1;
@@ -1100,6 +1115,7 @@ function jaSectionToItem(sec, musicsById, stats) {
     name,
     color: delphiColorToHex(sec.cor) || '#1a237e',
     duration,
+    duration_sec,
     text: '',
     url: type === 'arquivo' ? (sec.dir || '') : '',
     id_music,
@@ -1202,7 +1218,7 @@ function serializeJaLiturgia(byDayItems) {
 }
 
 function emptyForm() {
-  return { type: '', name: '', color: '#1a237e', duration: 0, text: '', url: '', id_music: null, has_instrumental_music: false, chooseLater: false };
+  return { type: '', name: '', color: '#1a237e', duration: 0, duration_sec: 0, text: '', url: '', id_music: null, has_instrumental_music: false, chooseLater: false };
 }
 
 function emptyVersicle() {
@@ -1237,7 +1253,7 @@ export default {
     // apresentação) — não persistido de propósito: se a liturgia for fechada
     // e reaberta, qualquer cronômetro em andamento é descartado (ver close()).
     // Categorias não têm cronômetro/contador.
-    activeTimer:    null,   // { itemId, name, budgetMin, startedAt }
+    activeTimer:    null,   // { itemId, name, source, budgetSec, elapsedSec, live, seen, ... } — ver startItemTimer
     timerNow:       Date.now(),
     timerInterval:  null,
     copyDaysDialog:    false,
@@ -1351,8 +1367,11 @@ export default {
       return [...this.savedLiturgias].sort((a, b) => b.savedAt - a.savedAt);
     },
 
+    // Em minutos, somando a duração exata (segundos) quando conhecida
     totalTime() {
-      return this.dayItems.reduce((s, i) => s + (Number(i.duration) || 0), 0);
+      const sec = this.dayItems.reduce((s, i) =>
+        s + (Number(i.duration_sec) > 0 ? Number(i.duration_sec) : (Number(i.duration) || 0) * 60), 0);
+      return Math.round(sec / 60);
     },
     totalTimeLabel() {
       const m = this.totalTime;
@@ -1361,18 +1380,25 @@ export default {
     },
 
     activeTimerElapsedSec() {
-      if (!this.activeTimer) return 0;
-      return Math.floor((this.timerNow - this.activeTimer.startedAt) / 1000);
+      void this.timerNow; // atualiza a cada tick
+      return this.activeTimer ? Math.floor(this.activeTimer.elapsedSec) : 0;
+    },
+    activeTimerBudgetSec() {
+      void this.timerNow;
+      return this.activeTimer ? Math.floor(this.activeTimer.budgetSec) : 0;
     },
     activeTimerOver() {
-      if (!this.activeTimer || !this.activeTimer.budgetMin) return false;
-      return this.activeTimerElapsedSec >= this.activeTimer.budgetMin * 60;
+      return this.activeTimerBudgetSec > 0 && this.activeTimerElapsedSec >= this.activeTimerBudgetSec;
+    },
+    activeTimerProgress() {
+      const b = this.activeTimerBudgetSec;
+      return b > 0 ? Math.min(100, (this.activeTimer.elapsedSec / b) * 100) : 0;
     },
     activeTimerLabel() {
       if (!this.activeTimer) return '';
       const fmt = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-      const budgetSec = this.activeTimer.budgetMin * 60;
-      return budgetSec > 0 ? `${fmt(this.activeTimerElapsedSec)} / ${fmt(budgetSec)}` : fmt(this.activeTimerElapsedSec);
+      const b = this.activeTimerBudgetSec;
+      return b > 0 ? `${fmt(this.activeTimerElapsedSec)} / ${fmt(b)}` : fmt(this.activeTimerElapsedSec);
     },
 
     notesTextStyle() {
@@ -1545,6 +1571,15 @@ export default {
       if (item.type === 'arquivo' && isPowerPointFile(item.url)) return 'Apresentação (PowerPoint)';
       return this.typeLabel(item.type);
     },
+    // Duração exata (m:ss) quando conhecida; senão os minutos do item
+    itemDurLabel(item) {
+      const sec = Math.floor(Number(item.duration_sec) || 0);
+      if (sec > 0) {
+        const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), ss = String(sec % 60).padStart(2, '0');
+        return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+      }
+      return this.formatDur(item.duration);
+    },
     formatDur(m) {
       return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}min` : ''}` : `${m}min`;
     },
@@ -1600,8 +1635,9 @@ export default {
       this.form.id_music = m.id_music;
       this.form.name = m.name;
       this.form.has_instrumental_music = !!m.has_instrumental_music;
-      const sec = Number(m.duration) || 0;
+      const sec = durationToSec(m.duration);
       this.form.duration = sec ? Math.ceil(sec / 60) : 0;
+      this.form.duration_sec = sec ? Math.round(sec) : 0;
       // A linha da lista é um <div> (não focável) — clicar nela tira o foco
       // do campo de busca, e sem nenhum campo focado o Enter não dispara o
       // submit nativo do <form>. Devolve o foco pro campo pra Enter confirmar.
@@ -1623,13 +1659,16 @@ export default {
       // reaproveitado (ex.: liturgia semanal), não uma música fixa — assim que
       // executada, o item volta a ficar pendente (item.id_music == null) e os
       // botões de escolher música reaparecem, prontos pra próxima vez.
-      l[this.pickMusicIndex] = {
-        ...item,
-        done: true,
-      };
-      this.dayItems = l;
       this.pickMusicDialog = false;
       this.runMusicAction(m.id_music, this.pickMusicMode);
+      // Com áudio, cronometra pela música escolhida e conclui ao terminar;
+      // só letra (sem áudio) conclui na hora, como antes.
+      if (this.pickMusicMode === 'audio' || this.pickMusicMode === 'instrumental') {
+        this.startOrMarkItemTimer(this.pickMusicIndex, m.id_music);
+      } else {
+        l[this.pickMusicIndex] = { ...item, done: true };
+        this.dayItems = l;
+      }
     },
     runMusicAction(id_music, mode) {
       if (mode === 'audio') this.$media.open({ id_music, mode: 'audio' });
@@ -1728,7 +1767,10 @@ export default {
         // continuam com o campo manual (0 por padrão).
         if (isVideoFile(fp) || isAudioFile(fp)) {
           this.$videoPlayer.probeDuration(fp).then((sec) => {
-            if (sec && this.form.url === fp) this.form.duration = Math.ceil(sec / 60);
+            if (sec && this.form.url === fp) {
+              this.form.duration = Math.ceil(sec / 60);
+              this.form.duration_sec = Math.round(sec);
+            }
           });
         }
       }
@@ -1742,7 +1784,10 @@ export default {
     pickFromVideoPlaylist(v) {
       this.form.url = v.path;
       this.form.name = v.name;
-      if (v.duration) this.form.duration = Math.round(v.duration / 60);
+      if (v.duration) {
+        this.form.duration = Math.ceil(v.duration / 60);
+        this.form.duration_sec = Math.round(v.duration);
+      }
     },
 
     /* ── dialog add/edit ── */
@@ -1762,6 +1807,7 @@ export default {
         name: item.name,
         color: item.color || '#1a237e',
         duration: item.duration || 0,
+        duration_sec: item.duration_sec || 0,
         text: item.text || '',
         url: item.url || '',
         id_music: item.id_music || null,
@@ -1809,6 +1855,11 @@ export default {
       else this.confirmAdd();
     },
 
+    // Segundos exatos só valem se o usuário não mudou os minutos na mão
+    exactDurationSec() {
+      const sec = Number(this.form.duration_sec) || 0;
+      return sec && Math.ceil(sec / 60) === (Number(this.form.duration) || 0) ? sec : 0;
+    },
     confirmAdd() {
       if (!this.canAdd) return;
       const { type, name, color, duration, text, url, id_music, has_instrumental_music, chooseLater } = this.form;
@@ -1820,6 +1871,7 @@ export default {
         name:                  finalName,
         color:                 color || '#1a237e',
         duration:              Number(duration) || 0,
+        duration_sec:          this.exactDurationSec(),
         text:                  finalText || '',
         url:                   url  || '',
         id_music:              id_music || null,
@@ -1841,6 +1893,7 @@ export default {
         name:                  finalName,
         color:                 color || '#1a237e',
         duration:              Number(duration) || 0,
+        duration_sec:          this.exactDurationSec(),
         text:                  text || '',
         url:                   url  || '',
         id_music:              id_music || null,
@@ -2175,23 +2228,99 @@ export default {
     // configurado no item realmente se esgota — a barra representa o
     // andamento real da execução, não uma marcação instantânea ao clicar em
     // tocar. Categorias não têm cronômetro/contador.
-    startItemTimer(item, idx) {
+    // O cronômetro acompanha o PLAYER de verdade sempre que dá: música
+    // (Media: id_music + current_time/duration), vídeo (Mídia: path +
+    // currentTime/duration) e áudio (SoundMaster: nome + current_time).
+    // Assim pausa, avanço/retrocesso e o tempo de carregamento ficam fiéis,
+    // e a duração usada é a real do arquivo (em segundos), não a do item
+    // arredondada em minutos. Sem player com tempo (imagem, PDF, PowerPoint,
+    // letra sem áudio...) conta pelo relógio, usando a duração do item.
+    timerSourceFor(item, id_music) {
+      if (item.type === 'musica' && (id_music || item.id_music)) return { kind: 'media', key: id_music || item.id_music };
+      if (item.type === 'midia' && item.url && isVideoFile(item.url)) return { kind: 'video', key: item.url };
+      if (item.type === 'arquivo' && item.url && !isPowerPointFile(item.url) && !isSljaFile(item.url)) return { kind: 'soundmaster', key: item.name };
+      return null;
+    },
+    readTimerSource(src) {
+      if (!src) return null;
+      if (src.kind === 'media') {
+        if (this.$appdata.get('modules.media.id_music') != src.key) return null;
+        const c = this.$appdata.get('modules.media.config') || {};
+        return { cur: Number(c.current_time) || 0, dur: Number(c.duration) || 0 };
+      }
+      if (src.kind === 'video') {
+        const c = this.$videoPlayer.getConfig() || {};
+        if (c.path !== src.key) return null;
+        return { cur: Number(c.currentTime) || 0, dur: Number(c.duration) || 0 };
+      }
+      if (src.kind === 'soundmaster') {
+        const np = this.$soundMaster.nowPlaying() || {};
+        if (np.name !== src.key) return null;
+        return { cur: Number(np.current_time) || 0, dur: Number(np.duration) || 0 };
+      }
+      return null;
+    },
+    startItemTimer(item, idx, id_music = null) {
       if (this.timerInterval) clearInterval(this.timerInterval);
       this.timerNow = Date.now();
-      this.activeTimer = { itemId: item.id, name: item.name, budgetMin: Number(item.duration) || 0, startedAt: this.timerNow };
-      this.timerInterval = setInterval(() => {
-        this.timerNow = Date.now();
-        if (this.activeTimerOver) this.completeActiveItemTimer();
-      }, 1000);
+      const budgetSec = Number(item.duration_sec) > 0 ? Number(item.duration_sec) : (Number(item.duration) || 0) * 60;
+      this.activeTimer = {
+        itemId: item.id, name: item.name,
+        source: this.timerSourceFor(item, id_music),
+        budgetSec,          // duração usada (troca pela real assim que o player informa)
+        elapsedSec: 0,
+        live: false,        // true enquanto o tempo vem do player
+        seen: false,        // o player já chegou a tocar este item
+        clockFrom: this.timerNow,
+        lastTick: this.timerNow,
+      };
+      this.timerInterval = setInterval(() => this.tickItemTimer(), 250);
     },
-    // Chamado ao tocar um item: se ele tem uma Duração configurada (manual ou
-    // já preenchida automaticamente, ver pickMediaFile/pickMusic), conta o
-    // tempo até concluir sozinho; sem duração conhecida, mantém o
-    // comportamento antigo de marcar concluído na hora do clique.
-    startOrMarkItemTimer(idx) {
+    tickItemTimer() {
+      const t = this.activeTimer;
+      if (!t) return;
+      const now = Date.now();
+      this.timerNow = now;
+      const live = this.readTimerSource(t.source);
+      if (live && live.dur > 0) {
+        if (!t.seen) this.rememberRealDuration(t.itemId, live.dur);
+        t.seen = true;
+        t.live = true;
+        t.budgetSec = live.dur;
+        t.elapsedSec = Math.min(live.cur, live.dur);
+        // Terminou (com folga de meio segundo para o último timeupdate)
+        if (live.cur >= live.dur - 0.5) this.completeActiveItemTimer();
+      } else if (t.seen) {
+        // Player trocou de faixa/fechou depois de tocar este item: foi executado
+        this.completeActiveItemTimer();
+        return;
+      } else if (!t.source || now - t.clockFrom > 15000) {
+        // Sem player com tempo (ou ele nunca respondeu): relógio, só como antes
+        t.live = false;
+        t.elapsedSec += (now - t.lastTick) / 1000;
+        if (t.budgetSec > 0 && t.elapsedSec >= t.budgetSec) this.completeActiveItemTimer();
+      }
+      t.lastTick = now;
+    },
+    // Guarda no item a duração real (segundos) que o player informou, para o
+    // "Tempo total estimado" e a próxima execução já usarem o valor exato.
+    rememberRealDuration(itemId, sec) {
+      const idx = this.dayItems.findIndex(i => i.id === itemId);
+      if (idx < 0) return;
+      const it = this.dayItems[idx];
+      const real = Math.floor(sec);
+      if (it.duration_sec === real || it.type === 'musica' && !it.id_music) return;
+      const l = [...this.dayItems];
+      l[idx] = { ...it, duration_sec: real, duration: Math.ceil(real / 60) };
+      this.dayItems = l;
+    },
+    // Chamado ao tocar um item. Com player que informa o tempo, sempre
+    // cronometra (mesmo sem Duração preenchida); sem player, só cronometra
+    // se houver Duração — senão marca concluído na hora, como antes.
+    startOrMarkItemTimer(idx, id_music = null) {
       const item = this.dayItems[idx];
       if (!item) return;
-      if (Number(item.duration) > 0) this.startItemTimer(item, idx);
+      if (this.timerSourceFor(item, id_music) || Number(item.duration) > 0) this.startItemTimer(item, idx, id_music);
       else this.markItemDone(idx);
     },
     completeActiveItemTimer() {
@@ -2820,6 +2949,22 @@ export default {
   cursor: pointer;
 }
 .lt-cats-menu__all:hover { background: rgba(var(--v-theme-primary), 0.1); }
+.lt-timer-progress {
+  flex: 1 1 auto;
+  max-width: 320px;
+  height: 4px;
+  margin-left: 12px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: rgba(var(--v-theme-on-surface), 0.15);
+}
+.lt-timer-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: rgb(var(--v-theme-primary));
+  transition: width 0.25s linear;
+}
 .lt-done-top {
   flex-shrink: 0;
   display: flex;
