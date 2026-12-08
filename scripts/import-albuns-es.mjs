@@ -273,3 +273,8 @@ fs.writeFileSync(path.join(DB_DIR, "es_musics.json"), JSON.stringify(esMusics), 
 
 console.log(`\nPronto: ${albumFolders.length} álbuns, ${totalSongs} músicas (${playbackFromPortuguese} com playback do português).`);
 if (missingAudio.length) console.log(`Sem áudio cantado (${missingAudio.length}):\n  ${missingAudio.join("\n  ")}`);
+
+// Fundos: os slides em espanhol usam as mesmas imagens do álbum português
+// equivalente (ver scripts/espelhar-fundos-es.mjs).
+const { execFileSync } = await import("child_process");
+execFileSync(process.execPath, [path.join(here, "espelhar-fundos-es.mjs"), DB_DIR], { stdio: "inherit" });
