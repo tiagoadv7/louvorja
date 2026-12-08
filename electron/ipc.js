@@ -1180,13 +1180,12 @@ function setupIpc(mainWindow) {
         // 2. Não encontrado localmente → busca na API.
         //    Mapeamento: capas→covers | imagens→images | musicas→musics/pt
         {
-          const apiFolder = folder === 'capas'   ? 'covers'   :
-                            folder === 'imagens' ? 'images'   :
-                            folder === 'musicas' ? 'musics/pt' : folder;
           // filename pode ter subpasta: "2017 - Eu Creio/Arquivo.mp3"
           const encodedPath = filename.split('/').map(encodeURIComponent).join('/');
           const filesBase   = (_remoteFilesBaseUrl || process.env.VITE_URL_FILES || 'https://files.louvorja.com.br').replace(/\/$/, '');
-          const apiUrl      = `${filesBase}/${apiFolder}/${encodedPath}`;
+          const apiUrl      = folder === 'musicas'
+            ? `${filesBase}/${serverMusicsPath(encodedPath)}`
+            : `${filesBase}/${folder === 'capas' ? 'covers' : folder === 'imagens' ? 'images' : folder}/${encodedPath}`;
           const resp = await net.fetch(apiUrl).catch(() => null);
           if (resp?.ok) return resp;
         }
@@ -1467,6 +1466,20 @@ function setupIpc(mainWindow) {
     }
   };
 
+  // Caminho no servidor de arquivos de uma música da pasta local "musicas/":
+  // o espanhol fica em musics/es/ (subpasta local "es/…" e o hinário
+  // "Himnario Adventista"); o resto em musics/pt/. Antes tudo ia para
+  // musics/pt e o hinário em espanhol não tocava online (404).
+  // rest: o que vem depois de "musicas/", codificado ou não.
+  function serverMusicsPath(rest) {
+    const parts = String(rest || '').split('/');
+    let first = parts[0];
+    try { first = decodeURIComponent(first); } catch (_) { /* mantém */ }
+    if (first === 'es') return `musics/es/${parts.slice(1).join('/')}`;
+    if (/^himnario adventista$/i.test(first)) return `musics/es/${parts.join('/')}`;
+    return `musics/pt/${parts.join('/')}`;
+  }
+
   const resolveFileUrl = (raw, filesBaseUrl) => {
     if (!raw) return null;
     const cleanRaw = raw.split('?')[0].split('#')[0];
@@ -1475,23 +1488,21 @@ function setupIpc(mainWindow) {
     const base = (filesBaseUrl || '').replace(/\/$/, '');
 
     // Mapeamento de pastas locais → pastas da API (FileController.php do servidor)
-    // capas   → covers  |  imagens → images  |  musicas → musics/pt
+    // capas   → covers  |  imagens → images  |  musicas → musics/pt (ou musics/es)
     const mapFolder = (f) => {
       if (f === 'capas')   return 'covers';
       if (f === 'imagens') return 'images';
-      if (f === 'musicas') return 'musics/pt';
       return f;
     };
+    const join = (folder, file) => (folder === 'musicas'
+      ? `${base}/${serverMusicsPath(file)}`
+      : `${base}/${mapFolder(folder)}/${file}`);
 
     // app-local://folder/filename → ${filesBaseUrl}/apiFolder/filename
     if (cleanRaw.startsWith('app-local://')) {
       const rel = cleanRaw.slice('app-local://'.length);
       const slash = rel.indexOf('/');
-      if (slash >= 0) {
-        const folder = rel.slice(0, slash);
-        const file   = rel.slice(slash + 1);
-        return `${base}/${mapFolder(folder)}/${file}`;
-      }
+      if (slash >= 0) return join(rel.slice(0, slash), rel.slice(slash + 1));
       return `${base}/${rel}`;
     }
 
@@ -1500,7 +1511,7 @@ function setupIpc(mainWindow) {
       try {
         const noProto = cleanRaw.replace(/^file:\/+/i, '');
         const m = noProto.match(/\/config\/([^/?#]+)\/(.+)$/i);
-        if (m) return `${base}/${mapFolder(m[1])}/${m[2]}`;
+        if (m) return join(m[1], m[2]);
       } catch (_) {}
       return null;
     }

@@ -13,7 +13,8 @@
         "desc_download_album": "Abre el Centro de Descargas para descargar el álbum completo.",
         "close": "¿Quieres cerrar esta presentacion?",
         "open_remote": "La música se abre en tu aplicación de escritorio.",
-        "open_remote_error": "Se produjo un error al reproducir tu música en la aplicación de escritorio. Comprueba si la transmisión está activada o desactiva la conexión remota para reproducirla en esta ubicación."
+        "open_remote_error": "Se produjo un error al reproducir tu música en la aplicación de escritorio. Comprueba si la transmisión está activada o desactiva la conexión remota para reproducirla en esta ubicación.",
+        "mode_unavailable": "Esta versión (cantada o playback) aún no está disponible para esta canción."
     },
     "general": {
         "sung": "Cantado",

@@ -186,6 +186,20 @@ const Media = {
     // <audio> ficava sem fonte e o som da música anterior seguia tocando.
     if (mode === "audio" && !data.url_music && data.url_instrumental_music) mode = "instrumental";
     else if (mode === "instrumental" && !data.url_instrumental_music && data.url_music) mode = "audio";
+    // Áudio gravado no banco como caminho de OUTRO computador (file:///C:/Users/…,
+    // ex.: voz dos Adoradores 4/5 que ainda não está publicada) e que não existe
+    // aqui: não tem como tocar, nem online — o app ficava só no slide. Usa o
+    // outro modo (normalmente o playback, que está no servidor).
+    if ((mode === "audio" || mode === "instrumental") && $electron.isElectron()) {
+      const urlOf = (m) => (m === "audio" ? data.url_music : data.url_instrumental_music);
+      const other = mode === "audio" ? "instrumental" : "audio";
+      const current = urlOf(mode);
+      if (current && /^file:/i.test(current) && urlOf(other)
+        && !(await $electron.mediaResolveFile(current).catch(() => null))) {
+        mode = other;
+      }
+      if (stale()) return;
+    }
     await this.resolveDataImages(data);
     if (stale()) return;
 
@@ -355,7 +369,11 @@ const Media = {
       // redirecionar direto pra baixar o álbum em vez de simplesmente tocar online.
       // file:// (caminho local do SQLite) e URL remota sem internet também não têm
       // como tocar: antes só app-local:// caía aqui e o resto ficava mudo.
-      const cannotStream = rawUrl && (!/^https?:/.test(rawUrl) || !hasInternet);
+      // Decide pelo endereço ONLINE já resolvido (streamUrl), não pelo do banco:
+      // "app-local://musicas/…" (hinário em espanhol, playbacks das coletâneas)
+      // tem versão no servidor — antes era tratado como "só local" e, no Modo
+      // Online, a música ficava só no slide, sem som.
+      const cannotStream = rawUrl && (!/^https?:/.test(streamUrl || rawUrl) || !hasInternet);
       if (!localUrl && rawUrl && cannotStream && !params._skipOnlineChoice) {
         this._crossfading = false;
         $appdata.set("modules.media.config.mode", mode);
@@ -524,6 +542,13 @@ const Media = {
 
     const rawSwitchUrl = newMode === "audio" ? data.url_music : data.url_instrumental_music;
     const localUrl = await $electron.mediaResolveFile(rawSwitchUrl);
+    // Modo pedido aponta para um arquivo de OUTRO computador (file:///…) que não
+    // existe aqui (mesmo caso tratado no open()): não tem como tocar nem online.
+    // Continua no modo atual em vez de parar a música.
+    if (!localUrl && rawSwitchUrl && /^file:/i.test(rawSwitchUrl)) {
+      $alert.info({ text: "modules.media.alerts.mode_unavailable" });
+      return;
+    }
     // Mesmo motivo do open() — sem arquivo local, converte "app-local://…" na
     // URL remota real antes de tocar (ver comentário lá).
     const streamUrl = localUrl
@@ -580,7 +605,10 @@ const Media = {
     // "Ouvir Online" reabre com skipChoice=true; sem essa checagem, esse aviso
     // aparecia de novo na hora (localUrl continua null de propósito) oferecendo só
     // "baixar álbum", em vez de simplesmente tocar online como foi escolhido.
-    if (!localUrl && rawSwitchUrl && rawSwitchUrl.startsWith("app-local://") && !skipChoice) {
+    // Mesma regra do open(): só desiste se não houver endereço online (ou internet).
+    const switchHasInternet = typeof navigator === "undefined" || navigator.onLine;
+    const switchCanStream = !!streamUrl && /^https?:/.test(streamUrl) && switchHasInternet;
+    if (!localUrl && rawSwitchUrl && !switchCanStream && !skipChoice) {
       $alert.show(
         {
           title: "modules.media.alerts.not_loaded_offline",
