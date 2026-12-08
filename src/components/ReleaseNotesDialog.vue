@@ -35,7 +35,7 @@
       <v-card-text v-else class="rn-body">
         <div v-for="(r, idx) in releases" :key="r.version" :class="{ 'rn-release': idx > 0 }">
           <div class="rn-title">{{ r.name }}</div>
-          <div v-html="formatChangelog(r.bodyHtml || r.body)" />
+          <div v-html="formatChangelog(notesOf(r))" />
         </div>
       </v-card-text>
 
@@ -126,6 +126,14 @@ export default {
       if (this.dontShowAgain && this.version) {
         this.$electron.storeSet('skip_release_notes_version', this.version).catch(() => {});
       }
+    },
+
+    // Em espanhol, usa a seção "<!-- es -->" da release quando existir
+    // (ver electron/updater.js#renderReleaseNotes); senão, o português.
+    notesOf(r) {
+      const locale = String(this.$i18n.locale?.value || this.$i18n.locale || '');
+      if (locale.startsWith('es') && (r.bodyHtmlEs || r.bodyEs)) return r.bodyHtmlEs || r.bodyEs;
+      return r.bodyHtml || r.body;
     },
 
     // Mesma heurística de UpdateDialog.vue#formatChangelog: bodyHtml já vem

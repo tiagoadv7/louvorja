@@ -69,6 +69,7 @@ let _state = {
   version: '0.0.0',
   newVersion: null,
   releaseNotes: null,
+  releaseNotesEs: null,
   progress: 0,
   bytesPerSecond: 0,
   transferred: 0,
@@ -330,6 +331,32 @@ function renderMarkdown(text) {
   });
 }
 
+// O corpo da release traz o changelog em português e, depois do marcador
+// "<!-- es -->" (invisível no GitHub), o mesmo changelog em espanhol — ver
+// scripts/publish.js#buildChangelog. O app mostra só a parte do idioma atual.
+const ES_NOTES_MARKER = /\s*<!--\s*es\s*-->\s*/i;
+const ES_SPLIT_TOKEN = 'LJAESSPLIT7F3';
+
+/**
+ * Separa e renderiza as notas por idioma com uma única chamada ao /markdown
+ * (a API pública do GitHub tem limite de 60 req/h sem token).
+ * Retorna { body, bodyHtml, bodyEs, bodyHtmlEs } (Es = null se não houver).
+ */
+async function renderReleaseNotes(rawBody) {
+  const [ptRaw, esRaw] = String(rawBody || '').split(ES_NOTES_MARKER);
+  const body = (ptRaw || '').trim();
+  const bodyEs = (esRaw || '').trim() || null;
+  if (!bodyEs) return { body, bodyHtml: body ? await renderMarkdown(body) : null, bodyEs: null, bodyHtmlEs: null };
+  const html = await renderMarkdown(`${body}\n\n${ES_SPLIT_TOKEN}\n\n${bodyEs}`);
+  const parts = html ? html.split(new RegExp(`<p[^>]*>\\s*${ES_SPLIT_TOKEN}\\s*</p>`)) : [];
+  return {
+    body,
+    bodyHtml: parts.length === 2 ? parts[0].trim() : null,
+    bodyEs,
+    bodyHtmlEs: parts.length === 2 ? parts[1].trim() : null,
+  };
+}
+
 /** Faz o check via GitHub API e atualiza o estado unificado. */
 async function checkGithubAndSetState() {
   _setState({ status: 'checking', error: null, newVersion: null });
@@ -349,10 +376,11 @@ async function checkGithubAndSetState() {
     // pra pegar o markdown cru e renderizar em HTML (cai pro texto cru se
     // essa segunda chamada ou o /markdown falharem).
     const release = await _request(`https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/tags/v${info.version}`, { parseJson: true }).catch(() => null);
-    const body = release?.body || '';
-    const releaseNotes = body ? (await renderMarkdown(body)) || body : null;
+    const notes = release?.body ? await renderReleaseNotes(release.body) : null;
+    const releaseNotes = notes ? notes.bodyHtml || notes.body || null : null;
+    const releaseNotesEs = notes ? notes.bodyHtmlEs || notes.bodyEs || null : null;
 
-    _setState({ status: 'available', newVersion: info.version, releaseNotes, error: null });
+    _setState({ status: 'available', newVersion: info.version, releaseNotes, releaseNotesEs, error: null });
     if (_autoDownload) {
       downloadPackage().catch((e) => console.warn('[updater] auto-download falhou:', e.message));
     }
@@ -381,13 +409,10 @@ async function getCurrentReleaseNotes(version) {
   try {
     const release = await _request(`https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/tags/v${v}`, { parseJson: true });
     if (!release || !release.tag_name) return null;
-    const body = release.body || '';
-    const bodyHtml = body ? await renderMarkdown(body) : null;
     return {
       version: String(release.tag_name).replace(/^v/, ''),
       name: release.name || release.tag_name,
-      body,
-      bodyHtml,
+      ...(await renderReleaseNotes(release.body)),
       url: release.html_url || `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/tag/${release.tag_name}`,
     };
   } catch (e) {
@@ -414,12 +439,10 @@ async function getReleaseHistory(fromVersion) {
       .slice(0, 10);
     const out = [];
     for (const r of list) {
-      const body = r.body || '';
       out.push({
         version: String(r.tag_name).replace(/^v/, ''),
         name: r.name || r.tag_name,
-        body,
-        bodyHtml: body ? await renderMarkdown(body) : null,
+        ...(await renderReleaseNotes(r.body)),
         url: r.html_url || `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/tag/${r.tag_name}`,
       });
     }
@@ -602,8 +625,10 @@ function init({ channel = 'latest', autoCheck = true, autoDownload = false, useB
         return;
       }
       const raw = typeof info.releaseNotes === 'string' ? info.releaseNotes : null;
-      const releaseNotes = raw ? (await renderMarkdown(raw)) || raw : null;
-      _setState({ status: 'available', newVersion: info.version, releaseNotes, error: null });
+      const notes = raw ? await renderReleaseNotes(raw) : null;
+      const releaseNotes = notes ? notes.bodyHtml || notes.body || null : null;
+      const releaseNotesEs = notes ? notes.bodyHtmlEs || notes.bodyEs || null : null;
+      _setState({ status: 'available', newVersion: info.version, releaseNotes, releaseNotesEs, error: null });
     });
 
     autoUpdater.on('update-not-available', (info) => {

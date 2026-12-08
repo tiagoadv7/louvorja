@@ -172,6 +172,22 @@ const COMMIT_TYPE_SECTIONS = [
   ['ci', '📦 Infraestrutura'],
 ];
 const CATCH_ALL_SECTION = '🔧 Outras alterações';
+// Mesmas seções em espanhol. O texto em espanhol de cada commit vem de uma
+// linha "es: ..." na descrição do commit (ex.: git commit -m "feat: fundo de
+// tela" -m "es: fondo de pantalla"); sem ela, o item repete o português.
+// A seção em espanhol vai depois do marcador "<!-- es -->" (invisível no
+// GitHub) e o app mostra só a do idioma atual (electron/updater.js).
+const SECTION_TITLES_ES = {
+  '✨ Novidades': '✨ Novedades',
+  '🐛 Correções': '🐛 Correcciones',
+  '⚡ Performance': '⚡ Rendimiento',
+  '🔧 Melhorias': '🔧 Mejoras',
+  '💄 Ajustes visuais': '💄 Ajustes visuales',
+  '📝 Documentação': '📝 Documentación',
+  '🧪 Testes': '🧪 Pruebas',
+  '📦 Infraestrutura': '📦 Infraestructura',
+  [CATCH_ALL_SECTION]: '🔧 Otros cambios',
+};
 // "chore" (ex.: "chore: versao 1.28.9-beta.3") é so bookkeeping interno
 // (bump de versao, etc.) -- nao aparece nas "Novidades desta versao" pro
 // usuario final, nem em nenhuma outra secao (CATCH_ALL incluido).
@@ -229,14 +245,20 @@ async function buildChangelog(repoInfo) {
 
   const commits = (compare.commits || [])
     .filter((c) => (c.parents || []).length <= 1) // ignora merges
-    .map((c) => ({ subject: String(c.commit?.message || '').split('\n')[0].trim() }))
+    .map((c) => {
+      const message = String(c.commit?.message || '');
+      const es = (message.match(/^es:\s*(.+)$/im) || [])[1];
+      return { subject: message.split('\n')[0].trim(), es: es ? es.trim() : null };
+    })
     .filter((c) => c.subject)
     .filter((c) => !/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(c.subject)); // remove o próprio commit de bump de versão
 
   if (commits.length === 0) return null;
 
   const sections = new Map(); // título → linhas
-  for (const { subject } of commits) {
+  const sectionsEs = new Map();
+  let hasEs = false;
+  for (const { subject, es } of commits) {
     const match = subject.match(/^(\w+)(\([^)]*\))?:\s*(.+)$/);
     const type = match ? match[1].toLowerCase() : null;
     if (type && HIDDEN_TYPES.has(type)) continue;
@@ -244,13 +266,21 @@ async function buildChangelog(repoInfo) {
     const title = (COMMIT_TYPE_SECTIONS.find(([t]) => t === type) || [null, CATCH_ALL_SECTION])[1];
     if (!sections.has(title)) sections.set(title, []);
     sections.get(title).push(`- ${cleanSubject}`);
+    if (!sectionsEs.has(title)) sectionsEs.set(title, []);
+    sectionsEs.get(title).push(`- ${es || cleanSubject}`);
+    if (es) hasEs = true;
   }
 
   const orderedTitles = [...COMMIT_TYPE_SECTIONS.map(([, title]) => title), CATCH_ALL_SECTION]
     .filter((title, i, arr) => arr.indexOf(title) === i) // dedup (build/ci compartilham título)
     .filter((title) => sections.has(title));
 
-  return orderedTitles.map((title) => `## ${title}\n${sections.get(title).join('\n')}`).join('\n\n');
+  const pt = orderedTitles.map((title) => `## ${title}\n${sections.get(title).join('\n')}`).join('\n\n');
+  if (!hasEs) return pt;
+  const es = orderedTitles
+    .map((title) => `## ${SECTION_TITLES_ES[title] || title}\n${sectionsEs.get(title).join('\n')}`)
+    .join('\n\n');
+  return `${pt}\n\n<!-- es -->\n\n${es}`;
 }
 
 /** Busca a release recém-publicada pela tag e atualiza sua descrição (body). */
