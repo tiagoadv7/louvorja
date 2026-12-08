@@ -32,8 +32,9 @@
            "Dividir a tela" ativa (helpers/Layers.js), encolhe para a metade
            esquerda e a camada fica com a direita. -->
       <div class="popup-main" :style="mainAreaStyle">
-        <!-- Nada projetado: fundo de tela fixo (módulo "Fundo de tela",
-             desligado por padrão — sem ele a janela continua transparente). -->
+        <!-- Fundo de tela fixo (módulo "Fundo de tela"): camada de base, por
+             baixo do módulo projetado — aparece sempre que nada estiver
+             sendo mostrado por cima. Desligado: a janela fica transparente. -->
         <transition name="module-crossfade">
           <div v-if="showWallpaper" class="module-crossfade-item">
             <WallpaperScreen :config="wallpaper" />
@@ -119,10 +120,13 @@ export default {
     wallpaper() {
       return this.$userdata.get("modules.wallpaper") || {};
     },
-    // Só na projeção (não nas janelas de utilitário) e quando nada está
-    // projetado — o próprio "Projetar agora" do módulo usa popup_module.
+    // Só na projeção (não nas janelas de utilitário). Fica SEMPRE por baixo
+    // do que estiver projetado (camada de base): slide/vídeo/imagem cobrem a
+    // tela; quando o módulo não desenha nada (vídeo parado ou encerrado,
+    // imagem fechada, música encerrada, Bíblia sem versículo...) o fundo de
+    // tela aparece, em vez de a projeção ficar preta/vazia.
     showWallpaper() {
-      return !this.isUtility && !this.module && !!this.wallpaper.enabled;
+      return !this.isUtility && !!this.wallpaper.enabled;
     },
     moduleComponent() {
       const mod = this.module;

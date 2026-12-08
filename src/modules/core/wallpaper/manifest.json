@@ -11,7 +11,7 @@
     "size": "medium"
   },
   "customization": {
-    "enabled": { "type": "boolean", "default": false },
+    "enabled": { "type": "boolean", "default": true },
     "type": { "type": "string", "default": "color" },
     "color": { "type": "color", "default": "#000000" },
     "image": { "type": "image", "default": "" },
