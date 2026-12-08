@@ -144,8 +144,8 @@
             :class="{ 'lt-cats-menu--open': catsMenuOpen }"
           >
             <button class="lt-cats-menu__head" @click="catsMenuOpen = !catsMenuOpen">
-              <v-icon size="18">mdi-menu</v-icon>
-              <span>Categorias recolhidas</span>
+              <v-icon size="18" color="success">mdi-check-circle</v-icon>
+              <span>Categorias concluídas</span>
               <span class="lt-cats-menu__count">{{ collapsedCatList.length }}</span>
               <span class="lt-cats-menu__dots">
                 <span
