@@ -3,8 +3,10 @@
 // música equivalente do álbum português, slide a slide.
 //
 // Uso: node scripts/espelhar-fundos-es.mjs [pasta db] [--dry]
-//   pasta db: padrão %APPDATA%/louvorja/db (a mesma que o prepare-bundle copia
-//   para o instalador).
+//   pasta db: padrão %APPDATA%/louvorja/db. O prepare-bundle copia o catálogo
+//   espanhol de Documents/LouvorJA-dados/db quando ela existe — rode nas duas.
+//   --pt=<pasta>: onde estão os álbuns em português (padrão: a própria pasta
+//   ou %APPDATA%/louvorja/db).
 //
 // Como acha a equivalente:
 //   - álbum: mesmo nome (Adoradores N) ou, senão, o álbum português do mesmo
@@ -20,9 +22,18 @@ const args = process.argv.slice(2);
 const dry = args.includes("--dry");
 const DB_DIR = args.find((a) => !a.startsWith("--")) || path.join(process.env.APPDATA || "", "louvorja", "db");
 
-const readJson = (file) => {
-  try { return JSON.parse(fs.readFileSync(path.join(DB_DIR, file), "utf8")); } catch { return null; }
+// Os álbuns em português podem estar em outra pasta (ex.: Documents/LouvorJA-dados/db,
+// que o prepare-bundle usa, só tem o catálogo espanhol): --pt=<pasta>, ou o
+// banco do app em %APPDATA%/louvorja/db quando a pasta indicada não tem pt_categories.
+const ptArg = args.find((a) => a.startsWith("--pt="));
+const APPDATA_DB = path.join(process.env.APPDATA || "", "louvorja", "db");
+const PT_DIR = ptArg ? ptArg.slice(5)
+  : fs.existsSync(path.join(DB_DIR, "pt_categories.json")) ? DB_DIR : APPDATA_DB;
+const readFrom = (dir, file) => {
+  try { return JSON.parse(fs.readFileSync(path.join(dir, file), "utf8")); } catch { return null; }
 };
+const readJson = (file) => readFrom(DB_DIR, file);
+const readPt = (file) => readFrom(PT_DIR, file);
 const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const grams = (s, n) => {
   const t = norm(s), r = new Map();
@@ -63,11 +74,11 @@ function assign(score) {
 }
 
 const ptAlbums = [];
-for (const category of readJson("pt_categories.json") || []) {
+for (const category of readPt("pt_categories.json") || []) {
   for (const a of category.albums || []) if (!ptAlbums.some((x) => x.id_album === a.id_album)) ptAlbums.push(a);
 }
 if (!ptAlbums.length) {
-  console.error(`pt_categories.json não encontrado em ${DB_DIR}`);
+  console.error(`pt_categories.json não encontrado em ${PT_DIR}`);
   process.exit(1);
 }
 
@@ -82,8 +93,8 @@ for (let albumId = 9001; albumId <= 9999; albumId++) {
   const ptAlbum =
     ptAlbums.find((p) => norm(p.name) === norm(album.name)) ||
     ptAlbums.find((p) => coverYear && (p.subtitle || "").match(/\d{4}/g)?.includes(coverYear));
-  const ptAlbumJson = ptAlbum && readJson(`album_${ptAlbum.id_album}.json`);
-  const ptMusics = (ptAlbumJson?.musics || []).map((m) => readJson(`music_${m.id_music}.json`)).filter((m) => m?.lyric?.length);
+  const ptAlbumJson = ptAlbum && readPt(`album_${ptAlbum.id_album}.json`);
+  const ptMusics = (ptAlbumJson?.musics || []).map((m) => readPt(`music_${m.id_music}.json`)).filter((m) => m?.lyric?.length);
   if (!ptMusics.length) {
     console.log(`${albumId} ${album.name}: álbum português não encontrado no banco — pulando`);
     continue;
