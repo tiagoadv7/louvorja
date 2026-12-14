@@ -35,3 +35,6 @@ pnpm-debug.log*
 
 # Saída do electron-builder (instaladores)
 /release
+
+# Gerado por scripts/prepare-bundle.cjs (capas e áudios do instalador)
+/bundled/

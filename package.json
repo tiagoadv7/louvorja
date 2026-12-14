@@ -18,9 +18,9 @@
     "files": "node node/server.js",
     "git:tag": "git tag -a -f v%npm_package_version% -m \"Versão %npm_package_version%\" && git push origin -f v%npm_package_version% && git push -u origin main",
     "electron:dev": "concurrently -n VITE,ELECTRON -c yellow,blue \"cross-env VITE_DISABLE_PWA=true vite --config vite.electron.config.mjs --port 5003 --strictPort\" \"wait-on http://localhost:5003 && cross-env ELECTRON_DEV_PORT=5003 node electron/dev.js\"",
-    "electron:build": "cross-env ELECTRON_BUILD=true vite build --config vite.electron.config.mjs && electron-builder --publish never",
+    "electron:build": "node scripts/prepare-bundle.cjs && cross-env ELECTRON_BUILD=true vite build --config vite.electron.config.mjs && electron-builder --publish never",
     "electron:preview": "cross-env ELECTRON_BUILD=true vite build --config vite.electron.config.mjs && node electron/dev.js",
-    "electron:pack": "cross-env ELECTRON_BUILD=true vite build --config vite.electron.config.mjs && electron-builder --dir"
+    "electron:pack": "node scripts/prepare-bundle.cjs && cross-env ELECTRON_BUILD=true vite build --config vite.electron.config.mjs && electron-builder --dir"
   },
   "dependencies": {
     "@mdi/font": "^7.4.47",
@@ -100,6 +100,18 @@
       "electron/**/*",
       "node_modules/**/*",
       "package.json"
+    ],
+    "extraFiles": [
+      {
+        "from": "bundled/config",
+        "to": "config",
+        "filter": [
+          "capas/**/*",
+          "abertura_escsb.mp3",
+          "5minutos_escsb.mp3",
+          "1minuto_escsb.mp3"
+        ]
+      }
     ],
     "win": {
       "target": [
