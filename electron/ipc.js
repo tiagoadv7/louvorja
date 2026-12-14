@@ -3040,6 +3040,22 @@ document.getElementById('f').onsubmit=async(e)=>{
   // apenas para localizar arquivos existentes do LouvorJA Delphi.
   ipcMain.handle('config:get-dir', () => getWritableConfigDir());
 
+  // Áudios de aviso do Cronômetro do Culto (abertura, 5 minutos, 1 minuto).
+  // Antes o renderer só montava "<pasta gravável>/config/<arquivo>" e tentava
+  // tocar: se o arquivo estivesse na pasta da instalação ou na config/ do
+  // LouvorJA Delphi, o aviso ficava mudo. Procura nas três e devolve o
+  // caminho do primeiro que existir (null se nenhum).
+  const CRONOMETRO_CUES = new Set(['abertura_escsb.mp3', '5minutos_escsb.mp3', '1minuto_escsb.mp3']);
+  ipcMain.handle('cronometro:resolve-cue', (_, fileName) => {
+    if (!CRONOMETRO_CUES.has(fileName)) return null;
+    const dirs = [...new Set([getWritableConfigDir(), getConfigDir(), getSqliteConfigDir()].filter(Boolean))];
+    for (const dir of dirs) {
+      const p = path.join(dir, fileName);
+      try { if (fs.statSync(p).size > 0) return p; } catch (_) { /* não existe */ }
+    }
+    return null;
+  });
+
   // Retorna o caminho real usado para os arquivos JSON (default ou customizado)
   ipcMain.handle('db:get-actual-dir', () => getDbDir());
 

@@ -795,13 +795,13 @@ export default {
       this.playPreview();
     },
 
+    // Procura o áudio na pasta do app, na da instalação e na config/ do
+    // LouvorJA Delphi (ver 'cronometro:resolve-cue' em electron/ipc.js).
     async resolveCueUrl(cue) {
-      const dir = await this.$electron.configGetDir();
-      if (!dir) return null;
       const fileName = CUE_FILES[cue];
       if (!fileName) return null;
-      const separator = dir.endsWith('/') || dir.endsWith('\\') ? '' : '/';
-      return toFileUrl(`${dir}${separator}${fileName}`);
+      const filePath = await this.$electron.cronometroResolveCue(fileName);
+      return filePath ? toFileUrl(filePath) : null;
     },
 
     async playPreview() {

@@ -215,6 +215,7 @@ contextBridge.exposeInMainWorld('electron', {
 
   // ── Pasta config/ ────────────────────────────────────────────────────────
   configGetDir: () => ipcRenderer.invoke('config:get-dir'),
+  cronometroResolveCue: (fileName) => ipcRenderer.invoke('cronometro:resolve-cue', fileName),
   shellOpenFolder: (folderPath) => ipcRenderer.invoke('shell:open-folder', folderPath),
 
   // ── Sincronização de estado (janela principal → janela de saída) ─────────

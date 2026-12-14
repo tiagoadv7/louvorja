@@ -356,6 +356,8 @@ export default {
   // ── Pasta config/ ────────────────────────────────────────────────────────
   configGetDir: () =>
     isElectron() ? window.electron.configGetDir() : Promise.resolve(null),
+  cronometroResolveCue: (fileName) =>
+    isElectron() ? window.electron.cronometroResolveCue(fileName) : Promise.resolve(null),
   shellOpenFolder: (folderPath) =>
     isElectron() ? window.electron.shellOpenFolder(folderPath) : Promise.resolve(),
 
