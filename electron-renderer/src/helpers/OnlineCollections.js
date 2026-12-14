@@ -7,7 +7,7 @@
 // hora e atualiza com a rede em seguida (e continua funcionando sem internet
 // para o que já foi aberto antes).
 
-const API_TOKEN = "02@v2nFB2Dc";
+const API_TOKEN = import.meta.env.VITE_API_TOKEN || "";
 
 const API_ORIGIN = (() => {
   try {
